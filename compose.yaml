@@ -1,0 +1,58 @@
+name: fluppy-local
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: fluppy
+      POSTGRES_PASSWORD: "${FLUPPY_DB_PASSWORD:?Run bash start.sh}"
+      POSTGRES_DB: fluppy
+    volumes:
+      - data:/var/lib/postgresql/data
+      - ./db/schema.sql:/docker-entrypoint-initdb.d/schema.sql:ro
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          PGPASSWORD="$$POSTGRES_PASSWORD" psql -X -h 127.0.0.1 -U fluppy -d fluppy
+          -v ON_ERROR_STOP=1 -c "SELECT session_version FROM users LIMIT 0"
+          -c "SELECT reply_to_id FROM messages LIMIT 0"
+          -c "SELECT last_read_id FROM chat_participants LIMIT 0" >/dev/null
+      interval: 3s
+      timeout: 3s
+      retries: 30
+  app:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      APP_HOST: 0.0.0.0
+      DB_URL: jdbc:postgresql://db:5432/fluppy
+      DB_USER: fluppy
+      DB_PASSWORD: "${FLUPPY_DB_PASSWORD:?Run bash start.sh}"
+      FLUPPY_MAIL_USER: "${FLUPPY_MAIL_USER:-}"
+      FLUPPY_MAIL_PASSWORD: "${FLUPPY_MAIL_PASSWORD:-}"
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          curl -fsS --max-time 3 --cacert /run/fluppy/https.crt https://127.0.0.1:8443/
+          | grep -q 'id="loginForm"'
+      interval: 10s
+      timeout: 5s
+      start_period: 30s
+      retries: 6
+    ports:
+      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:8443:8443"
+    volumes:
+      - uploads:/app/uploads
+      - type: bind
+        source: ${HOME}/.config/fluppy
+        target: /run/fluppy
+        read_only: true
+        bind:
+          create_host_path: false
+volumes:
+  data:
+  uploads:

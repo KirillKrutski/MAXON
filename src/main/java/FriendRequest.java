@@ -8,10 +8,8 @@ public class FriendRequest {
     private String status; // PENDING, ACCEPTED, REJECTED
     private LocalDateTime createdAt;
 
-    // Конструкторы
     public FriendRequest() {}
 
-    // Геттеры и сеттеры
     public int getId() { return id; }
     public void setId(int id) { this.id = id; }
 

@@ -1,392 +1,120 @@
 <!DOCTYPE html>
-<html xmlns:th="http://www.thymeleaf.org">
+<html lang="ru" xmlns:th="http://www.thymeleaf.org">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Chat Application</title>
-    <link rel="stylesheet" href="/css/style.css">
-    <style>
-        .avatar {
-            width: 40px;
-            height: 40px;
-            border-radius: 50%;
-            object-fit: cover;
-            border: 2px solid #ddd;
-        }
-
-        .avatar-small {
-            width: 30px;
-            height: 30px;
-        }
-
-        .avatar-large {
-            width: 80px;
-            height: 80px;
-        }
-
-        .status-online {
-            color: #28a745;
-            font-size: 0.8rem;
-        }
-
-        .status-offline {
-            color: #6c757d;
-            font-size: 0.8rem;
-        }
-
-        .message-avatar {
-            margin-right: 10px;
-        }
-
-        .upload-avatar-btn {
-            position: relative;
-            overflow: hidden;
-            display: inline-block;
-        }
-
-        .upload-avatar-btn input[type=file] {
-            position: absolute;
-            left: 0;
-            top: 0;
-            opacity: 0;
-            cursor: pointer;
-            width: 100%;
-            height: 100%;
-        }
-
-        .file-upload-container {
-            display: flex;
-            align-items: center;
-        }
-
-        .file-upload-btn {
-            cursor: pointer;
-            padding: 0.5rem;
-            font-size: 1.2rem;
-            background: none;
-            border: none;
-            border-radius: 50%;
-            width: 40px;
-            height: 40px;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-        }
-
-        .file-upload-btn:hover {
-            background: #f0f0f0;
-        }
-
-        .selected-file-info {
-            display: flex;
-            align-items: center;
-            background: #f8f9fa;
-            padding: 0.5rem;
-            border-radius: 5px;
-            margin-bottom: 0.5rem;
-            border: 1px solid #dee2e6;
-        }
-
-        .file-preview {
-            margin-top: 0.5rem;
-            max-width: 200px;
-        }
-
-        .file-preview img {
-            max-width: 100%;
-            max-height: 150px;
-            border-radius: 5px;
-        }
-
-        .message-file {
-            margin-top: 0.5rem;
-            padding: 0.5rem;
-            background: white;
-            border: 1px solid #dee2e6;
-            border-radius: 5px;
-            display: flex;
-            align-items: center;
-            gap: 0.5rem;
-        }
-
-        .file-icon {
-            font-size: 1.5rem;
-        }
-
-        .file-info {
-            flex: 1;
-        }
-
-        .file-name {
-            font-weight: bold;
-            word-break: break-all;
-        }
-
-        .file-size {
-            font-size: 0.8rem;
-            color: #666;
-        }
-
-        .download-btn {
-            background: #28a745;
-            color: white;
-            border: none;
-            border-radius: 3px;
-            padding: 0.25rem 0.5rem;
-            cursor: pointer;
-            text-decoration: none;
-            font-size: 0.8rem;
-        }
-
-        .message-file.image-file {
-            background: none;
-            border: none;
-            padding: 0;
-        }
-
-        .message-file.image-file img {
-            max-width: 300px;
-            max-height: 300px;
-            border-radius: 10px;
-            cursor: pointer;
-        }
-
-        /* Стили для создания группы */
-        .participants-list {
-            max-height: 300px;
-            overflow-y: auto;
-            border: 1px solid #ddd;
-            border-radius: 5px;
-            padding: 10px;
-            margin-top: 10px;
-        }
-
-        .participant-checkbox-item {
-            display: flex;
-            align-items: center;
-            padding: 8px;
-            border-bottom: 1px solid #eee;
-            cursor: pointer;
-        }
-
-        .participant-checkbox-item:hover {
-            background-color: #f5f5f5;
-        }
-
-        .participant-checkbox-item:last-child {
-            border-bottom: none;
-        }
-
-        .participant-checkbox-item input[type="checkbox"] {
-            margin-right: 10px;
-        }
-
-        .participant-info {
-            display: flex;
-            align-items: center;
-            flex: 1;
-        }
-
-        .selected-participants {
-            margin-top: 20px;
-            padding: 10px;
-            background-color: #f8f9fa;
-            border-radius: 5px;
-            border: 1px solid #dee2e6;
-        }
-
-        .selected-participant-item {
-            display: inline-flex;
-            align-items: center;
-            background-color: #e9ecef;
-            padding: 5px 10px;
-            margin: 3px;
-            border-radius: 20px;
-            font-size: 0.9rem;
-        }
-
-        .selected-participant-remove {
-            margin-left: 5px;
-            cursor: pointer;
-            color: #dc3545;
-            font-weight: bold;
-        }
-
-        .group-chat-item {
-            display: flex;
-            align-items: center;
-            padding: 10px;
-            border-bottom: 1px solid #eee;
-        }
-
-        .group-chat-item:hover {
-            background-color: #f5f5f5;
-        }
-
-        .group-avatar {
-            font-size: 1.5rem;
-            margin-right: 10px;
-        }
-
-        .group-info {
-            flex: 1;
-        }
-
-        .group-name {
-            font-weight: bold;
-        }
-
-        .group-members {
-            font-size: 0.8rem;
-            color: #666;
-        }
-
-        .message-item {
-            margin: 10px 0;
-            padding: 8px 12px;
-            border-radius: 10px;
-            max-width: 70%;
-        }
-
-        .message-item.own {
-            background-color: #e3f2fd;
-            margin-left: auto;
-            margin-right: 10px;
-        }
-
-        .message-item.other {
-            background-color: #f5f5f5;
-            margin-left: 10px;
-        }
-
-        .message-content-wrapper {
-            display: flex;
-            align-items: flex-start;
-            gap: 8px;
-        }
-
-        .message-avatar {
-            flex-shrink: 0;
-        }
-
-        .message-sender {
-            font-weight: bold;
-            font-size: 0.9rem;
-            color: #667eea;
-            margin-right: 8px;
-        }
-
-        .message-time {
-            font-size: 0.75rem;
-            color: #888;
-        }
-
-        .message-file {
-            margin-top: 8px;
-            padding: 8px;
-            background: white;
-            border: 1px solid #dee2e6;
-            border-radius: 5px;
-        }
-    </style>
+    <title>Fluppy</title>
+    <link rel="stylesheet" href="/css/base.css">
+    <link rel="stylesheet" href="/css/profiles.css">
+    <link rel="stylesheet" href="/css/media.css">
+    <link rel="stylesheet" href="/css/conversation.css">
 </head>
 <body>
 <div class="chat-container">
-    <!-- Боковая панель -->
-    <div class="sidebar">
-        <div class="sidebar-header">
-            <h2>💬 Чаты</h2>
-            <div class="user-info">
-                <div class="user-avatar-container">
-                    <img id="userAvatar" class="avatar" th:src="${user.profileImageUrl}"
-                         src="/images/default-avatar.png" alt="avatar">
-                    <div class="upload-avatar-btn">
-                        <button class="btn-small">📷</button>
-                        <input type="file" id="avatarUpload" accept=".jpg,.jpeg,.png" style="display: none;">
-                    </div>
+    <aside class="sidebar" aria-label="Переписки">
+        <header class="sidebar-header">
+            <label class="search"><span data-icon="search"></span><input id="userSearch" type="search" autocomplete="off" placeholder="Поиск чатов и людей" aria-label="Поиск чатов и людей"></label>
+            <nav class="tabs" aria-label="Разделы">
+                <button data-tab="dialogs" aria-pressed="true" onclick="showContactsTab('dialogs')">Диалоги <span id="unreadTotal" class="badge" hidden></span></button>
+                <button data-tab="groups" aria-pressed="false" onclick="showContactsTab('groups')">Группы</button>
+                <button data-tab="contacts" aria-pressed="false" onclick="showContactsTab('contacts')">Контакты <span id="requestTotal" class="badge" hidden></span></button>
+            </nav>
+        </header>
+        <div class="list-scroll">
+            <div id="listError" role="status" hidden></div>
+            <section id="requests" hidden><h3>Заявки в друзья</h3><div id="friendRequests"></div></section>
+            <button id="newGroup" hidden onclick="showCreateGroupModal()"><span data-icon="group"></span>Создать группу</button>
+            <div id="dialogList"></div>
+            <div id="contactsList" hidden></div>
+            <div id="groupChatsList" hidden></div>
+            <section id="people" hidden><h3>Другие пользователи</h3><div id="searchResults"></div></section>
+        </div>
+        <footer class="account">
+            <button class="self" onclick="openProfile()" title="Мой профиль">
+                <span class="avatar-shell"><img id="userAvatar" th:src="${user.profileImageUrl}" src="/images/default-avatar.png" alt=""></span>
+                <span><strong><span id="myDisplayName" th:text="${username}">Профиль</span><span id="myPremiumBadge" hidden>★</span></strong>
+                <small id="userStatus" class="status-online">В сети</small></span>
+            </button>
+            <button id="premiumButton" onclick="openPremium()"><span data-icon="star"></span>Premium</button>
+            <details id="settings" class="popup">
+                <summary title="Настройки" aria-label="Настройки" class="icon-btn" data-icon="gear"></summary>
+                <div class="menu">
+                    <button th:if="${user.role == 'ADMIN'}" onclick="location.href='/admin'"><span data-icon="gear"></span>Админ-панель</button>
+                    <button onclick="openProfile()"><span data-icon="person"></span>Мой профиль</button>
+                    <button id="chooseAvatar"><span data-icon="camera"></span>Сменить аватар</button>
+                    <button onclick="showChangePasswordModal()"><span data-icon="key"></span>Сменить пароль</button>
+                    <button class="danger" onclick="logout()"><span data-icon="logout"></span>Выйти</button>
                 </div>
-                <div class="user-details">
-                    <span th:text="${username}">Пользователь</span>
-                    <div id="userStatus" class="status-online">🟢 В сети</div>
-                </div>
-                <div class="user-actions">
-                    <button onclick="showChangePasswordModal()" class="btn-secondary" title="Сменить пароль">🔑</button>
-                    <button onclick="logout()" class="btn-secondary">🚪 Выйти</button>
-                </div>
-            </div>
-        </div>
-
-        <!-- Поиск пользователей -->
-        <div class="search-section">
-            <input type="text" id="userSearch" placeholder="🔍 Поиск пользователей..."
-                   oninput="searchUsers(this.value)">
-            <div id="searchResults" class="search-results"></div>
-        </div>
-
-        <!-- Входящие запросы -->
-        <div class="requests-section">
-            <h4>📨 Запросы в друзья</h4>
-            <div id="friendRequests" class="requests-list"></div>
-        </div>
-
-        <!-- Список контактов -->
-        <div class="contacts-section">
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px;">
-                <h3 style="margin: 0;">👥 Мои контакты</h3>
-                <button onclick="showCreateGroupModal()" class="btn-small" title="Создать группу">
-                    👥 Создать группу
-                </button>
-            </div>
-            <div id="contactsList" class="contacts-list">
-                <div class="no-contacts">Контактов пока нет</div>
-            </div>
-        </div>
-    </div>
-
-    <!-- Основная область чата -->
-    <div class="chat-area">
+            </details>
+            <input id="avatarUpload" type="file" accept="image/jpeg,image/png" hidden>
+        </footer>
+    </aside>
+    <main class="chat-area">
         <div class="no-chat-selected">
-            <h2>Добро пожаловать в чат!</h2>
-            <p>Выберите контакт для начала общения</p>
-            <p><em>Для начала найдите пользователей через поиск и добавьте их в контакты</em></p>
+            <svg class="welcome-art" viewBox="0 0 220 145" fill="none" aria-hidden="true">
+                <ellipse cx="112" cy="76" rx="85" ry="57" fill="currentColor" opacity=".055" transform="rotate(-14 112 76)"/>
+                <g stroke="currentColor" stroke-linejoin="round" stroke-linecap="round">
+                    <path d="M50 49C4 70 4 106 55 109s131-22 145-51c8-16-9-24-25-24" stroke-dasharray="3 6" opacity=".36" stroke-width="1.5"/>
+                    <path d="M167 108c17-17 13-48-14-55-27-7-51 8-51 32 0 21 21 38 46 32l18 7z" fill="white" stroke-width="3"/>
+                    <path d="M129 91h24m-24 8h14" opacity=".55" stroke-width="3.5"/>
+                    <path d="M57 86C31 51 60 17 95 17c31 0 51 17 51 42 0 29-34 51-68 39l-25 9z" fill="currentColor" stroke-width="3"/>
+                    <path d="M32 27h12m-6-6v12m141 55h12m-6-6v12" stroke-width="3" opacity=".55"/>
+                    <path d="m155 9 2.8 7.2L165 19l-7.2 2.8L155 29l-2.8-7.2L145 19l7.2-2.8z" fill="currentColor" stroke-width="1.6"/>
+                    <circle cx="77" cy="124" r="3" stroke-width="2" opacity=".55"/>
+                </g>
+                <g fill="white"><circle cx="76" cy="59" r="5"/><circle cx="95" cy="59" r="5"/><circle cx="114" cy="59" r="5"/></g>
+            </svg>
+            <h2 id="welcomeTitle">Выберите диалог</h2>
+            <p id="welcomeHint">Откройте чат слева или найдите собеседника через поиск</p>
         </div>
-
-        <!-- Область активного чата (пока скрыта) -->
         <div id="activeChat" class="chat-window hidden">
-            <div class="chat-header">
-                <h3 id="chatTitle">Имя пользователя</h3>
-                <div id="chatParticipants" class="chat-participants"></div>
+            <header class="chat-header">
+                <button id="backToList" class="icon-btn" onclick="closeChat()" data-icon="back" aria-label="К диалогам"></button>
+                <button class="chat-info" id="chatInfo">
+                    <span id="chatAvatar"></span><span><strong id="chatTitle"></strong><small id="chatParticipants"></small></span>
+                </button>
+                <button class="icon-btn" data-icon="search" aria-label="Поиск в переписке" title="Поиск в переписке" onclick="findInChat()"></button>
+                <details id="privateTools" class="popup">
+                    <summary class="icon-btn" data-icon="more" title="Действия" aria-label="Действия"></summary>
+                    <div class="menu">
+                        <button id="pinChat" onclick="togglePin()"></button>
+                        <button class="personal" onclick="openProfile(currentChat.userId)">Профиль</button>
+                        <button class="personal" onclick="removePrivate(false)">Удалить чат у меня</button>
+                        <button class="personal danger" id="removeFriend" onclick="removePrivate(true)">Удалить из друзей</button>
+                        <button onclick="closeChat()">Закрыть диалог</button>
+                    </div>
+                </details>
+            </header>
+            <div id="findBar" hidden>
+                <input type="search" placeholder="Найти сообщение" aria-label="Поиск по тексту" id="findText">
+                <small id="matches"></small>
+                <button data-icon="up" class="icon-btn" aria-label="Предыдущее" onclick="moveMatch(-1)"></button>
+                <button data-icon="down" class="icon-btn" aria-label="Следующее" onclick="moveMatch(1)"></button>
+                <button data-icon="close" class="icon-btn" aria-label="Закрыть поиск" onclick="hideFind()"></button>
             </div>
-
-            <div id="messagesContainer" class="messages-container">
-                <!-- Сообщения будут здесь -->
+            <div class="thread">
+                <div id="messagesContainer" class="messages-container" aria-label="Сообщения"></div>
+                <button id="toBottom" hidden data-icon="down" title="К последнему сообщению" aria-label="К последнему сообщению"></button>
             </div>
-
+            <div id="chatError" role="status" hidden></div>
+            <div id="replyBar" hidden><div><strong></strong><p></p></div><button onclick="cancelReply()" aria-label="Отменить ответ">×</button></div>
+            <div id="mediaPreview" hidden></div>
             <div class="message-input">
-                <div class="file-upload-container">
-                    <label for="fileUpload" class="file-upload-btn" title="Прикрепить файл">
-                        📎
-                    </label>
-                    <input type="file" id="fileUpload" style="display: none;">
-                </div>
-
-                <input type="text" id="messageInput" placeholder="Введите сообщение..." disabled>
-
-                <div class="selected-file-info" id="selectedFileInfo" style="display: none;">
-                    <span id="selectedFileName"></span>
-                    <button type="button" onclick="removeSelectedFile()" class="btn-small">×</button>
-                </div>
-
-                <button id="sendMessageBtn" disabled>📤 Отправить</button>
+                <div id="mediaTools"></div>
+                <textarea rows="1" id="messageInput" placeholder="Сообщение" aria-label="Сообщение" disabled></textarea>
+                <button id="sendMessageBtn" type="button" aria-label="Отправить" data-icon="send" disabled></button>
             </div>
         </div>
-    </div>
+    </main>
 </div>
-
-<!-- Модальное окно смены пароля -->
+<div id="toast" role="status" hidden></div>
+<dialog id="ask"><form method="dialog">
+    <h3></h3><input type="text" aria-label="Причина жалобы" maxlength="500" hidden>
+    <footer><button value="cancel" class="secondary" formnovalidate>Отмена</button><button value="ok" class="primary"></button></footer>
+</form></dialog>
 <div id="changePasswordModal" class="modal hidden">
     <div class="modal-content">
-        <h3>🔑 Смена пароля</h3>
+        <h3>Смена пароля</h3>
 
         <div class="form-group">
             <label for="currentPassword">Текущий пароль:</label>
@@ -412,10 +140,9 @@
     </div>
 </div>
 
-<!-- Модальное окно создания группы -->
 <div id="createGroupModal" class="modal hidden">
     <div class="modal-content">
-        <h3>👥 Создать новую группу</h3>
+        <h3>Создать новую группу</h3>
 
         <div class="form-group">
             <label for="groupName">Название группы:</label>
@@ -423,9 +150,8 @@
         </div>
 
         <div class="form-group">
-            <label>Выберите участников из контактов:</label>
+            <label>Выберите хотя бы двух участников из контактов</label>
             <div id="groupParticipantsList" class="participants-list">
-                <!-- Список контактов с чекбоксами -->
             </div>
         </div>
 
@@ -444,28 +170,22 @@
 </div>
 
 <script>
-    // ==================== ФУНКЦИИ СОЗДАНИЯ ГРУППЫ ====================
     let selectedParticipants = new Map();
 
     function showCreateGroupModal() {
-        console.log("🟢 Кнопка 'Создать группу' нажата!");
-
         const modal = document.getElementById('createGroupModal');
         if (!modal) {
-            console.error("❌ Модальное окно не найдено!");
+            console.error("Модальное окно не найдено!");
             alert("Ошибка: модальное окно создания группы не найдено");
             return;
         }
 
-        // Очищаем форму
+        showGroupMessage('', '');
         document.getElementById('groupName').value = '';
 
-        // Загружаем контакты
         loadContactsForGroup();
 
-        // Показываем модальное окно
         modal.classList.remove('hidden');
-        console.log("✅ Модальное окно показано");
     }
 
     function hideCreateGroupModal() {
@@ -479,11 +199,10 @@
         const selectedCount = document.getElementById('selectedCount');
 
         if (!contactsList) {
-            console.error("❌ Контейнер для контактов не найден!");
+            console.error("Контейнер для контактов не найден!");
             return;
         }
 
-        // Очищаем старый список
         selectedParticipants.clear();
         if (selectedList) selectedList.innerHTML = '';
         if (selectedCount) selectedCount.textContent = '0';
@@ -501,24 +220,23 @@
                     return;
                 }
 
-                contactsList.innerHTML = contacts.map(contact => `
-                    <div class="participant-checkbox-item" data-user-id="${contact.id}">
-                        <input type="checkbox" id="contact_${contact.id}"
-                               onchange="toggleParticipant(${contact.id}, '${contact.username.replace(/'/g, "\\'")}')">
-                        <div class="participant-info">
-                            <img src="${contact.profileImageUrl || '/images/default-avatar.png'}"
-                                 class="avatar avatar-small" alt="${contact.username}">
-                            <div style="margin-left: 10px;">
-                                <div>${contact.username}</div>
-                                <div class="contact-status">${contact.online ? '🟢 В сети' : '⚫ Не в сети'}</div>
-                            </div>
-                        </div>
-                    </div>
-                `).join('');
+                contactsList.replaceChildren();
+                for (const contact of contacts) {
+                    const row = document.createElement('label');
+                    row.className = 'participant-checkbox-item';
+                    row.innerHTML = '<input type="checkbox"><div class="participant-info"><img class="avatar avatar-small" alt=""><div><div class="participant-name"></div><div class="contact-status"></div></div></div>';
+                    const box = row.querySelector('input');
+                    box.id = 'contact_' + contact.id;
+                    box.onchange = () => toggleParticipant(contact.id, contact.username);
+                    row.querySelector('img').src = contact.profileImageUrl || '/images/default-avatar.png';
+                    row.querySelector('.participant-name').textContent = contact.username;
+                    row.querySelector('.contact-status').textContent = (contact.online || contact.isOnline) ? 'В сети' : 'Не в сети';
+                    contactsList.append(row);
+                }
             })
             .catch(error => {
-                console.error('❌ Ошибка загрузки контактов:', error);
-                contactsList.innerHTML = '<div class="no-contacts">❌ Ошибка загрузки контактов</div>';
+                console.error('Ошибка загрузки контактов:', error);
+                contactsList.innerHTML = '<div class="no-contacts">Ошибка загрузки контактов</div>';
             });
     }
 
@@ -530,23 +248,20 @@
         if (!checkbox || !selectedList || !selectedCount) return;
 
         if (checkbox.checked) {
-            // Добавляем участника
             selectedParticipants.set(userId, username);
 
             const participantHTML = `
                 <div class="selected-participant-item" id="selected_${userId}">
-                    ${username}
+                    ${escapeName(username)}
                     <span class="selected-participant-remove" onclick="removeParticipant(${userId})">×</span>
                 </div>
             `;
 
             selectedList.insertAdjacentHTML('beforeend', participantHTML);
         } else {
-            // Удаляем участника
             removeParticipant(userId);
         }
 
-        // Обновляем счетчик
         selectedCount.textContent = selectedParticipants.size;
     }
 
@@ -594,24 +309,15 @@
             const data = await response.json();
 
             if (data.success) {
-                showGroupMessage('✅ Группа успешно создана!', 'success');
-
-                // Закрываем модальное окно через 2 секунды
-                setTimeout(() => {
-                    hideCreateGroupModal();
-
-                    // Перезагружаем страницу чтобы обновить список чатов
-                    setTimeout(() => {
-                        location.reload();
-                    }, 1000);
-                }, 2000);
-
+                hideCreateGroupModal();
+                showContactsTab('dialogs');
+                openChat({id: data.chatId, name: groupName, count: participantIds.length + 1, isGroup: true});
             } else {
-                showGroupMessage('❌ ' + (data.message || 'Ошибка создания группы'), 'error');
+                showGroupMessage(data.message || 'Ошибка создания группы', 'error');
             }
         } catch (error) {
-            console.error('💥 Ошибка создания группы:', error);
-            showGroupMessage('💥 Ошибка соединения с сервером', 'error');
+            console.error('Ошибка создания группы:', error);
+            showGroupMessage('Ошибка соединения с сервером', 'error');
         }
     }
 
@@ -623,7 +329,6 @@
         }
     }
 
-    // Делаем функции доступными глобально
     window.showCreateGroupModal = showCreateGroupModal;
     window.hideCreateGroupModal = hideCreateGroupModal;
     window.toggleParticipant = toggleParticipant;
@@ -631,7 +336,11 @@
     window.createGroup = createGroup;
 </script>
 
-<!-- Подключение общего JS файла с остальными функциями -->
+<script src="/js/profiles.js"></script>
+<script src="/js/stickers.js"></script>
+<script src="/js/media.js"></script>
+<script src="/js/conversation.js"></script>
+<script src="/js/dialogs.js"></script>
 <script src="/js/chat.js"></script>
 
 </body>

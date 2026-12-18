@@ -1,4 +1,6 @@
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
 
 public class Message {
     private int id;
@@ -15,7 +17,19 @@ public class Message {
     private String fileUrl;
     private long fileSize;
 
-    // Конструкторы
+    public record Reaction(String emoji, int count, boolean mine) {}
+
+    private Integer replyToId;
+    private LocalDateTime editedAt;
+    private final List<Reaction> reactions = new ArrayList<>();
+
+    public Integer getReplyToId() { return replyToId; }
+    public void setReplyToId(Integer replyToId) { this.replyToId = replyToId; }
+    @com.fasterxml.jackson.annotation.JsonFormat(pattern = "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'")
+    public LocalDateTime getEditedAt() { return editedAt; }
+    public void setEditedAt(LocalDateTime editedAt) { this.editedAt = editedAt; }
+    public List<Reaction> getReactions() { return reactions; }
+
     public Message() {
         this.createdAt = LocalDateTime.now();
         this.isDeleted = false;
@@ -39,7 +53,6 @@ public class Message {
         this.createdAt = createdAt;
     }
 
-    // Геттеры и сеттеры
     public int getId() { return id; }
     public void setId(int id) { this.id = id; }
 
@@ -58,19 +71,19 @@ public class Message {
     public boolean isDeleted() { return isDeleted; }
     public void setDeleted(boolean deleted) { isDeleted = deleted; }
 
+    @com.fasterxml.jackson.annotation.JsonFormat(pattern = "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'")
     public LocalDateTime getCreatedAt() { return createdAt; }
     public void setCreatedAt(LocalDateTime createdAt) { this.createdAt = createdAt; }
 
     public User getSender() { return sender; }
     public void setSender(User sender) { this.sender = sender; }
 
-    // Бизнес-логика
     public String getDisplayContent() {
         if (isDeleted) {
             return "Сообщение удалено";
         }
         if (hasFile) {
-            return "📎 Файл: " + fileName;
+            return "Файл: " + fileName;
         }
         return content;
     }
@@ -98,21 +111,16 @@ public class Message {
     public long getFileSize() { return fileSize; }
     public void setFileSize(long fileSize) { this.fileSize = fileSize; }
 
-
-
-    // Builder
     public static Builder builder() {
         return new Builder();
     }
 
-    // Метод для получения URL аватарки отправителя
     public String getSenderAvatarUrl() {
         if (sender != null && sender.getProfileImage() != null && !sender.getProfileImage().isEmpty()) {
             return "/api/files/" + sender.getProfileImage();
         }
         return "/images/default-avatar.png";
     }
-
 
     public static class Builder {
         private int id;

@@ -13,15 +13,36 @@ import org.jetbrains.annotations.NotNull;
 
 public class DatabaseService {
     private static DataSource dataSource;
+    private static final MessageCrypto messageCrypto = loadMessageKey();
+
+    private static MessageCrypto loadMessageKey() {
+        try {
+            byte[] key = Files.readAllBytes(Paths.get("/run/fluppy/messages.key"));
+            try {
+                return new MessageCrypto(key);
+            } finally {
+                Arrays.fill(key, (byte) 0);
+            }
+        } catch (java.io.IOException e) {
+            throw new IllegalStateException("Missing Fluppy messages.key; restore the original key", e);
+        }
+    }
+
+    public static void initializeMessages() throws SQLException {
+        try (Connection db = getConnection()) {
+            MessageMigration.run(db, messageCrypto);
+        }
+    }
+
     private static final ObjectMapper objectMapper = new ObjectMapper();
     private static final BCrypt.Hasher bcryptHasher = BCrypt.withDefaults();
     private static final BCrypt.Verifyer bcryptVerifyer = BCrypt.verifyer();
 
     static {
         HikariDataSource ds = new HikariDataSource();
-        ds.setJdbcUrl("jdbc:postgresql://localhost:5432/chat_app");
-        ds.setUsername("useradmin");
-        ds.setPassword("admin");
+        ds.setJdbcUrl(System.getenv("DB_URL"));
+        ds.setUsername(System.getenv("DB_USER"));
+        ds.setPassword(System.getenv("DB_PASSWORD"));
         ds.setMaximumPoolSize(10);
         dataSource = ds;
     }
@@ -30,7 +51,6 @@ public class DatabaseService {
         return dataSource.getConnection();
     }
 
-    // Методы для работы с пользователями
     public static User authenticateUser(String username, String password) {
         String sql = "SELECT * FROM users WHERE username = ?";
         try (Connection conn = getConnection(); PreparedStatement stmt = conn.prepareStatement(sql)) {
@@ -38,27 +58,11 @@ public class DatabaseService {
             ResultSet rs = stmt.executeQuery();
 
             if (rs.next()) {
-                // Проверяем пароль
                 String storedHash = rs.getString("password");
                 if (bcryptVerifyer.verify(password.toCharArray(), storedHash.toCharArray()).verified) {
                     User user = mapUser(rs);
 
-                    // Проверяем, не заблокирован ли пользователь
-                    if (user.isCurrentlyBlocked()) {
-                        System.out.println("🚫 Заблокированный пользователь пытается войти: " + username);
-
-                        // Проверяем, не истекла ли временная блокировка
-                        if (user.getBlockedUntil() != null &&
-                                user.getBlockedUntil().isBefore(java.time.LocalDateTime.now())) {
-                            // Блокировка истекла - разблокируем
-                            unblockUser(user.getId());
-                            System.out.println("✅ Временная блокировка истекла, пользователь разблокирован");
-                            return user;
-                        }
-
-                        return null; // Пользователь заблокирован
-                    }
-
+                    if (user.isCurrentlyBlocked()) return null;
                     return user;
                 }
             }
@@ -68,48 +72,31 @@ public class DatabaseService {
         return null;
     }
 
-
     public static boolean registerUser(String username, String password, String email) {
-        System.out.println("🔐 Регистрация пользователя: " + username);
-
-        // Сначала проверяем, нет ли уже такого пользователя или email
         String checkSql = "SELECT id FROM users WHERE username = ? OR email = ?";
         String insertSql = "INSERT INTO users (username, password, email) VALUES (?, ?, ?)";
 
         try (Connection conn = getConnection();
              PreparedStatement checkStmt = conn.prepareStatement(checkSql)) {
-
-            // 1. ПРОВЕРКА СУЩЕСТВОВАНИЯ ПОЛЬЗОВАТЕЛЯ
-            System.out.println("🔍 Проверка существования пользователя...");
-            checkStmt.setString(1, username);  // Параметр 1 для checkStmt
-            checkStmt.setString(2, email);     // Параметр 2 для checkStmt
+            checkStmt.setString(1, username);
+            checkStmt.setString(2, email);
 
             try (ResultSet rs = checkStmt.executeQuery()) {
                 if (rs.next()) {
-                    System.out.println("❌ Пользователь " + username + " или email " + email + " уже существует");
                     return false;
                 }
             }
 
-            // 2. ХЭШИРОВАНИЕ ПАРОЛЯ
-            System.out.println("🔒 Хэширование пароля...");
             String hashedPassword = bcryptHasher.hashToString(12, password.toCharArray());
-            System.out.println("✅ Пароль успешно хэширован");
 
-            // 3. РЕГИСТРАЦИЯ НОВОГО ПОЛЬЗОВАТЕЛЯ
-            System.out.println("📝 Регистрация нового пользователя...");
             try (PreparedStatement insertStmt = conn.prepareStatement(insertSql)) {
-                insertStmt.setString(1, username);        // Параметр 1 для insertStmt
-                insertStmt.setString(2, hashedPassword);  // Параметр 2 для insertStmt
-                insertStmt.setString(3, email);           // Параметр 3 для insertStmt
+                insertStmt.setString(1, username);
+                insertStmt.setString(2, hashedPassword);
+                insertStmt.setString(3, email);
 
-                int affectedRows = insertStmt.executeUpdate();
-                System.out.println("✅ Успешно зарегистрирован пользователь: " + username + " (" + email + ")");
-                return affectedRows > 0;
+                return insertStmt.executeUpdate() > 0;
             }
-
         } catch (SQLException e) {
-            System.out.println("❌ Ошибка регистрации пользователя " + username + ": " + e.getMessage());
             e.printStackTrace();
             return false;
         }
@@ -144,7 +131,6 @@ public class DatabaseService {
         return null;
     }
 
-    // Методы для работы с контактами
     public static List<User> getUserContacts(int userId) {
         List<User> contacts = new ArrayList<>();
         String sql = "SELECT u.* FROM users u " +
@@ -174,10 +160,9 @@ public class DatabaseService {
         }
     }
 
-    // Методы для работы с чатами
     public static List<Chat> getUserChats(int userId) {
         List<Chat> chats = new ArrayList<>();
-        String sql = "SELECT c.* FROM chats c " +
+        String sql = "SELECT c.*, cp.cleared_through FROM chats c " +
                 "JOIN chat_participants cp ON c.id = cp.chat_id " +
                 "WHERE cp.user_id = ? ORDER BY c.created_at DESC";
         try (Connection conn = getConnection(); PreparedStatement stmt = conn.prepareStatement(sql)) {
@@ -186,7 +171,7 @@ public class DatabaseService {
             while (rs.next()) {
                 Chat chat = mapChat(rs);
                 chat.setParticipants(getChatParticipants(chat.getId()));
-                chat.setLastMessage(getLastMessage(chat.getId()));
+                chat.setLastMessage(getLastMessage(chat.getId(), rs.getInt("cleared_through")));
                 chats.add(chat);
             }
         } catch (SQLException e) {
@@ -196,7 +181,6 @@ public class DatabaseService {
     }
 
     public static int createPrivateChat(int user1Id, int user2Id) {
-        // Сначала проверяем, нет ли уже такого чата
         String checkSql = "SELECT c.id FROM chats c " +
                 "JOIN chat_participants cp1 ON c.id = cp1.chat_id " +
                 "JOIN chat_participants cp2 ON c.id = cp2.chat_id " +
@@ -207,59 +191,68 @@ public class DatabaseService {
         try (Connection conn = getConnection();
              PreparedStatement checkStmt = conn.prepareStatement(checkSql);
              PreparedStatement insertStmt = conn.prepareStatement(insertSql)) {
-
-            // Проверяем существующий чат
             checkStmt.setInt(1, user1Id);
             checkStmt.setInt(2, user2Id);
             ResultSet rs = checkStmt.executeQuery();
 
             if (rs.next()) {
-                return rs.getInt("id"); // Возвращаем существующий чат
+                return rs.getInt("id");
             }
 
-            // Создаем новый чат
             insertStmt.setInt(1, user1Id);
             rs = insertStmt.executeQuery();
 
             if (rs.next()) {
                 int chatId = rs.getInt(1);
-                // Добавляем участников
                 addParticipantToChat(chatId, user1Id);
                 addParticipantToChat(chatId, user2Id);
-                System.out.println("💬 Создан приватный чат " + chatId + " между " + user1Id + " и " + user2Id);
                 return chatId;
             }
         } catch (SQLException e) {
-            System.out.println("❌ Ошибка создания чата: " + e.getMessage());
             e.printStackTrace();
         }
         return -1;
+    }
+
+    public static List<Map<String, Object>> getGroups(int userId) throws SQLException {
+        String sql = """
+                SELECT c.id, c.name, count(*) AS members
+                FROM chats c JOIN chat_participants p ON p.chat_id = c.id
+                WHERE c.is_group AND EXISTS (
+                    SELECT 1 FROM chat_participants me WHERE me.chat_id = c.id AND me.user_id = ?)
+                GROUP BY c.id ORDER BY c.id DESC
+                """;
+        List<Map<String, Object>> groups = new ArrayList<>();
+        try (Connection conn = getConnection(); PreparedStatement stmt = conn.prepareStatement(sql)) {
+            stmt.setInt(1, userId);
+            try (ResultSet rs = stmt.executeQuery()) {
+                while (rs.next()) {
+                    groups.add(Map.of("id", rs.getInt("id"), "name", rs.getString("name"),
+                            "count", rs.getInt("members")));
+                }
+            }
+        }
+        return groups;
     }
 
     public static int createGroupChat(String name, int createdBy, List<Integer> participantIds) {
         String sql = "INSERT INTO chats (name, is_group, created_by) VALUES (?, true, ?) RETURNING id";
         try (Connection conn = getConnection();
              PreparedStatement stmt = conn.prepareStatement(sql)) {
-
             stmt.setString(1, name);
             stmt.setInt(2, createdBy);
             ResultSet rs = stmt.executeQuery();
 
             if (rs.next()) {
                 int chatId = rs.getInt(1);
-                // Добавляем создателя
                 addParticipantToChat(chatId, createdBy);
-                // Добавляем участников
                 for (int participantId : participantIds) {
                     addParticipantToChat(chatId, participantId);
                 }
 
-                System.out.println("👥 Создана группа: " + name + " (ID: " + chatId +
-                        "), участников: " + (participantIds.size() + 1));
                 return chatId;
             }
         } catch (SQLException e) {
-            System.out.println("❌ Ошибка создания группового чата: " + e.getMessage());
             e.printStackTrace();
         }
         return -1;
@@ -293,92 +286,187 @@ public class DatabaseService {
         return participants;
     }
 
-    // Методы для работы с сообщениями
-    public static boolean sendMessage(int chatId, int senderId, String content) {
-        String sql = "INSERT INTO messages (chat_id, sender_id, content) VALUES (?, ?, ?)";
+    static String messagePreview(int messageId, int chatId, int senderId, String ciphertext) {
+        String text = messageCrypto.decrypt(messageId, chatId, senderId, ciphertext);
+        return text.codePointCount(0, text.length()) > 120 ? text.substring(0, text.offsetByCodePoints(0, 120)) + "…" : text;
+    }
+
+    public static boolean isChatMember(int chatId, int userId) throws SQLException {
+        String sql = "SELECT 1 FROM chat_participants WHERE chat_id = ? AND user_id = ?";
         try (Connection conn = getConnection(); PreparedStatement stmt = conn.prepareStatement(sql)) {
             stmt.setInt(1, chatId);
-            stmt.setInt(2, senderId);
-            stmt.setString(3, content);
-
-            boolean success = stmt.executeUpdate() > 0;
-            if (success) {
-                System.out.println("💬 Сообщение отправлено в чат " + chatId + " от пользователя " + senderId + ": " + content);
-            } else {
-                System.out.println("❌ Не удалось отправить сообщение");
+            stmt.setInt(2, userId);
+            try (ResultSet rs = stmt.executeQuery()) {
+                return rs.next();
             }
-            return success;
-        } catch (SQLException e) {
-            System.out.println("❌ Ошибка отправки сообщения: " + e.getMessage());
-            e.printStackTrace();
-            return false;
         }
     }
 
-    public static boolean sendMessageWithFile(int chatId, int senderId, String content,
-                                              String fileName, String fileType,
-                                              String fileUrl, long fileSize) {
-        String sql = "INSERT INTO messages (chat_id, sender_id, content, has_file, file_name, file_type, file_url, file_size) " +
-                "VALUES (?, ?, ?, true, ?, ?, ?, ?)";
+    public record Attachment(String name, String type, String url, long size) {}
 
+    // Только участники могут отправлять сообщения. Цитата должна быть из того же чата.
+    public static int sendMessage(int chatId, int senderId, String content, Integer replyToId,
+                                  Attachment file) throws SQLException {
+        String sql = """
+                INSERT INTO messages (chat_id, sender_id, content, reply_to_id,
+                                      has_file, file_name, file_type, file_url, file_size, id)
+                SELECT cp.chat_id, cp.user_id, ?, ?, ?, ?, ?, ?, ?, ?
+                  FROM chat_participants cp
+                 WHERE cp.chat_id = ? AND cp.user_id = ?
+                   AND (?::integer IS NULL OR EXISTS (
+                       SELECT 1 FROM messages target
+                        WHERE target.id = ? AND target.chat_id = cp.chat_id AND target.id > cp.cleared_through AND NOT target.is_deleted))
+                RETURNING id
+                """;
         try (Connection conn = getConnection(); PreparedStatement stmt = conn.prepareStatement(sql)) {
-            stmt.setInt(1, chatId);
-            stmt.setInt(2, senderId);
-            stmt.setString(3, content);
-            stmt.setString(4, fileName);
-            stmt.setString(5, fileType);
-            stmt.setString(6, fileUrl);
-            stmt.setLong(7, fileSize);
-
-            boolean success = stmt.executeUpdate() > 0;
-            if (success) {
-                System.out.println("📎 Сообщение с файлом отправлено в чат " + chatId);
+            // ID сообщения входит в данные аутентификации AES-GCM.
+            int id;
+            try (Statement seq = conn.createStatement();
+                 ResultSet next = seq.executeQuery("SELECT nextval(pg_get_serial_sequence('messages','id'))")) {
+                next.next();
+                id = next.getInt(1);
             }
-            return success;
-        } catch (SQLException e) {
-            System.out.println("❌ Ошибка отправки сообщения с файлом: " + e.getMessage());
-            e.printStackTrace();
-            return false;
+            stmt.setString(1, messageCrypto.encrypt(id, chatId, senderId, content));
+            stmt.setObject(2, replyToId, Types.INTEGER);
+            stmt.setBoolean(3, file != null);
+            stmt.setString(4, file == null ? null : file.name());
+            stmt.setString(5, file == null ? null : file.type());
+            stmt.setString(6, file == null ? null : file.url());
+            stmt.setLong(7, file == null ? 0 : file.size());
+            stmt.setInt(8, id);
+            stmt.setInt(9, chatId);
+            stmt.setInt(10, senderId);
+            stmt.setObject(11, replyToId, Types.INTEGER);
+            stmt.setObject(12, replyToId, Types.INTEGER);
+            try (ResultSet rs = stmt.executeQuery()) {
+                return rs.next() ? rs.getInt(1) : -1;
+            }
         }
     }
 
-    // Метод для получения сообщений чата
-    public static List<Message> getChatMessages(int chatId) {
+    public static Attachment getAttachment(String url, int userId) throws SQLException {
+        String sql = """
+                SELECT m.file_name, m.file_type, m.file_size FROM messages m
+                JOIN chat_participants cp ON cp.chat_id = m.chat_id
+                WHERE m.file_url = ? AND m.has_file AND NOT m.is_deleted AND cp.user_id = ? AND m.id > cp.cleared_through
+                """;
+        try (Connection conn = getConnection(); PreparedStatement stmt = conn.prepareStatement(sql)) {
+            stmt.setString(1, url);
+            stmt.setInt(2, userId);
+            try (ResultSet rs = stmt.executeQuery()) {
+                return rs.next() ? new Attachment(rs.getString(1), rs.getString(2), url, rs.getLong(3)) : null;
+            }
+        }
+    }
+
+    public static List<Message> getChatMessages(int chatId, int viewerId) throws SQLException {
         List<Message> messages = new ArrayList<>();
-        String sql = "SELECT m.*, u.username as sender_name, u.profile_image as sender_avatar " +
-                "FROM messages m " +
-                "JOIN users u ON m.sender_id = u.id " +
-                "WHERE m.chat_id = ? AND m.is_deleted = false " +
-                "ORDER BY m.created_at ASC";
-
+        String sql = """
+                SELECT m.*, u.username AS sender_name, r.emoji, r.total, r.mine
+                  FROM messages m
+                  JOIN users u ON u.id = m.sender_id
+                  JOIN chat_participants cp ON cp.chat_id = m.chat_id AND cp.user_id = ?
+                  LEFT JOIN LATERAL (
+                      SELECT emoji, count(*) AS total, bool_or(user_id = cp.user_id) AS mine
+                        FROM message_reactions WHERE message_id = m.id GROUP BY emoji
+                  ) r ON true
+                 WHERE m.chat_id = ? AND NOT m.is_deleted AND m.id > cp.cleared_through
+                 ORDER BY m.created_at, m.id, r.emoji
+                """;
         try (Connection conn = getConnection(); PreparedStatement stmt = conn.prepareStatement(sql)) {
-            stmt.setInt(1, chatId);
-            ResultSet rs = stmt.executeQuery();
-
-            while (rs.next()) {
-                Message message = mapMessage(rs);
-                message.setSenderName(rs.getString("sender_name"));
-
-                // Устанавливаем информацию об отправителе через senderName
-                // (метод setSender не существует в классе Message)
-                messages.add(message);
+            stmt.setInt(1, viewerId);
+            stmt.setInt(2, chatId);
+            try (ResultSet rs = stmt.executeQuery()) {
+                Message message = null;
+                while (rs.next()) {
+                    if (message == null || message.getId() != rs.getInt("id")) {
+                        message = mapMessage(rs);
+                        messages.add(message);
+                    }
+                    String emoji = rs.getString("emoji");
+                    if (emoji != null) {
+                        message.getReactions().add(new Message.Reaction(emoji, rs.getInt("total"), rs.getBoolean("mine")));
+                    }
+                }
             }
-        } catch (SQLException e) {
-            System.out.println("❌ Ошибка получения сообщений: " + e.getMessage());
-            e.printStackTrace();
         }
         return messages;
     }
 
+    public static boolean editMessage(int messageId, int userId, String content) throws SQLException {
+        String sql = """
+                UPDATE messages m SET content = ?, edited_at = CURRENT_TIMESTAMP
+                 WHERE m.id = ? AND m.sender_id = ? AND NOT m.is_deleted
+                   AND (m.has_file OR ?)
+                   AND EXISTS (SELECT 1 FROM chat_participants cp
+                               WHERE cp.chat_id = m.chat_id AND cp.user_id = m.sender_id AND m.id > cp.cleared_through)
+                """;
+        try (Connection conn = getConnection();
+             PreparedStatement lookup = conn.prepareStatement("SELECT chat_id FROM messages WHERE id=? AND sender_id=?");
+             PreparedStatement stmt = conn.prepareStatement(sql)) {
+            lookup.setInt(1, messageId);
+            lookup.setInt(2, userId);
+            try (ResultSet row = lookup.executeQuery()) {
+                if (!row.next()) return false;
+                stmt.setString(1, messageCrypto.encrypt(messageId, row.getInt(1), userId, content));
+            }
+            stmt.setInt(2, messageId);
+            stmt.setInt(3, userId);
+            stmt.setBoolean(4, !content.isEmpty());
+            return stmt.executeUpdate() == 1;
+        }
+    }
 
+    // Повторный выбор снимает реакцию, другая реакция заменяет предыдущую.
+    public static boolean toggleReaction(int messageId, int userId, String emoji) throws SQLException {
+        String lock = """
+                SELECT m.id FROM messages m JOIN chat_participants cp ON m.chat_id = cp.chat_id
+                 WHERE m.id = ? AND cp.user_id = ? AND NOT m.is_deleted AND m.id > cp.cleared_through FOR UPDATE OF m
+                """;
+        String remove = "DELETE FROM message_reactions WHERE message_id = ? AND user_id = ? AND emoji = ?";
+        String set = """
+                INSERT INTO message_reactions (message_id, user_id, emoji) VALUES (?, ?, ?)
+                ON CONFLICT (message_id, user_id) DO UPDATE SET emoji = EXCLUDED.emoji
+                """;
+        try (Connection conn = getConnection()) {
+            conn.setAutoCommit(false);
+            try (PreparedStatement target = conn.prepareStatement(lock);
+                 PreparedStatement clear = conn.prepareStatement(remove);
+                 PreparedStatement save = conn.prepareStatement(set)) {
+                target.setInt(1, messageId);
+                target.setInt(2, userId);
+                try (ResultSet rs = target.executeQuery()) {
+                    if (!rs.next()) {
+                        conn.rollback();
+                        return false;
+                    }
+                }
+                clear.setInt(1, messageId);
+                clear.setInt(2, userId);
+                clear.setString(3, emoji);
+                if (clear.executeUpdate() == 0) {
+                    save.setInt(1, messageId);
+                    save.setInt(2, userId);
+                    save.setString(3, emoji);
+                    save.executeUpdate();
+                }
+                conn.commit();
+                return true;
+            } catch (SQLException ex) {
+                conn.rollback();
+                throw ex;
+            }
+        }
+    }
 
-    private static Message getLastMessage(int chatId) {
+    private static Message getLastMessage(int chatId, int clearedThrough) {
         String sql = "SELECT m.*, u.username as sender_name FROM messages m " +
                 "JOIN users u ON m.sender_id = u.id " +
-                "WHERE m.chat_id = ? AND m.is_deleted = false " +
-                "ORDER BY m.created_at DESC LIMIT 1";
+                "WHERE m.chat_id = ? AND m.is_deleted = false AND m.id > ? " +
+                "ORDER BY m.created_at DESC, m.id DESC LIMIT 1";
         try (Connection conn = getConnection(); PreparedStatement stmt = conn.prepareStatement(sql)) {
             stmt.setInt(1, chatId);
+            stmt.setInt(2, clearedThrough);
             ResultSet rs = stmt.executeQuery();
             if (rs.next()) {
                 return mapMessage(rs);
@@ -389,10 +477,15 @@ public class DatabaseService {
         return null;
     }
 
-    public static boolean deleteMessage(int messageId) {
-        String sql = "UPDATE messages SET is_deleted = true WHERE id = ?";
+    public static boolean deleteMessage(int messageId, int senderId) {
+        String sql = """
+                UPDATE messages m SET is_deleted = true WHERE m.id = ? AND m.sender_id = ? AND NOT m.is_deleted
+                   AND EXISTS (SELECT 1 FROM chat_participants cp
+                               WHERE cp.chat_id = m.chat_id AND cp.user_id = m.sender_id AND m.id > cp.cleared_through)
+                """;
         try (Connection conn = getConnection(); PreparedStatement stmt = conn.prepareStatement(sql)) {
             stmt.setInt(1, messageId);
+            stmt.setInt(2, senderId);
             return stmt.executeUpdate() > 0;
         } catch (SQLException e) {
             e.printStackTrace();
@@ -416,13 +509,16 @@ public class DatabaseService {
         return null;
     }
 
-    // Методы для работы с жалобами (REPORTS)
     public static boolean createReport(int messageId, int reporterId, String reason) {
-        String sql = "INSERT INTO reports (message_id, reporter_id, reason) VALUES (?, ?, ?)";
+        String sql = """
+                INSERT INTO reports (message_id, reporter_id, reason)
+                SELECT m.id, cp.user_id, ? FROM messages m JOIN chat_participants cp ON cp.chat_id = m.chat_id
+                 WHERE m.id = ? AND cp.user_id = ? AND cp.user_id <> m.sender_id AND NOT m.is_deleted AND m.id > cp.cleared_through
+                """;
         try (Connection conn = getConnection(); PreparedStatement stmt = conn.prepareStatement(sql)) {
-            stmt.setInt(1, messageId);
-            stmt.setInt(2, reporterId);
-            stmt.setString(3, reason);
+            stmt.setString(1, reason);
+            stmt.setInt(2, messageId);
+            stmt.setInt(3, reporterId);
             return stmt.executeUpdate() > 0;
         } catch (SQLException e) {
             e.printStackTrace();
@@ -430,178 +526,33 @@ public class DatabaseService {
         }
     }
 
-    // МЕТОД, КОТОРЫЙ ОТСУТСТВОВАЛ - получение ожидающих жалоб
-    public static List<Report> getPendingReports() {
-        List<Report> reports = new ArrayList<>();
-        String sql = "SELECT r.*, u1.username as reporter_name, u2.username as reported_user_name, " +
-                "m.content as message_content, m.sender_id as message_sender_id " +
-                "FROM reports r " +
-                "JOIN users u1 ON r.reporter_id = u1.id " +
-                "JOIN messages m ON r.message_id = m.id " +
-                "JOIN users u2 ON m.sender_id = u2.id " +
-                "WHERE r.status = 'PENDING' " +
-                "ORDER BY r.created_at DESC";
-        try (Connection conn = getConnection(); PreparedStatement stmt = conn.prepareStatement(sql)) {
-            ResultSet rs = stmt.executeQuery();
+    public record PendingReport(int id, int targetId, String username, String reporter, String reason,
+                                String time, String content, String file, String sticker, boolean deleted) {}
+
+    public static List<PendingReport> getPendingReports() throws SQLException {
+        String sql = """
+            SELECT r.id, r.created_at, r.reason, reporter.username AS reporter, target.username,
+                   m.id AS mid, m.chat_id, m.sender_id, m.content, m.is_deleted, m.file_name, m.file_type, m.file_url
+              FROM reports r JOIN users reporter ON r.reporter_id=reporter.id
+              JOIN messages m ON m.id=r.message_id JOIN users target ON target.id=m.sender_id
+             WHERE r.status='PENDING' ORDER BY r.created_at, r.id
+            """;
+        List<PendingReport> items = new ArrayList<>();
+        try (Connection db = getConnection(); Statement q = db.createStatement(); ResultSet rs = q.executeQuery(sql)) {
             while (rs.next()) {
-                Report report = mapReport(rs);
-
-                // Создаем объект сообщения
-                Message message = new Message();
-                message.setId(rs.getInt("message_id"));
-                message.setContent(rs.getString("message_content"));
-                message.setSenderId(rs.getInt("message_sender_id"));
-                message.setSenderName(rs.getString("reported_user_name"));
-                report.setMessage(message);
-
-                // Создаем объект пользователя
-                User reportedUser = new User();
-                reportedUser.setId(rs.getInt("message_sender_id"));
-                reportedUser.setUsername(rs.getString("reported_user_name"));
-                report.setReportedUser(reportedUser);
-
-                reports.add(report);
-            }
-        } catch (SQLException e) {
-            e.printStackTrace();
-        }
-        return reports;
-    }
-
-    // МЕТОД, КОТОРЫЙ ОТСУТСТВОВАЛ - обработка жалобы
-    public static boolean processReport(int reportId, String decision, int days, int adminId) {
-        Connection conn = null;
-        try {
-            conn = getConnection();
-            conn.setAutoCommit(false);
-
-            // Обновляем статус жалобы
-            String updateReportSql = "UPDATE reports SET status = ?, admin_decision = ? WHERE id = ?";
-            PreparedStatement updateReportStmt = conn.prepareStatement(updateReportSql);
-
-            String status = "APPROVED";
-            String adminDecision = "Жалоба одобрена";
-
-            if ("dismiss".equals(decision)) {
-                status = "REJECTED";
-                adminDecision = "Жалоба отклонена";
-            }
-
-            updateReportStmt.setString(1, status);
-            updateReportStmt.setString(2, adminDecision);
-            updateReportStmt.setInt(3, reportId);
-            updateReportStmt.executeUpdate();
-
-            // Если жалоба одобрена и требуется блокировка
-            if ("APPROVED".equals(status) && !"dismiss".equals(decision)) {
-                // Получаем ID пользователя из жалобы
-                String getUserIdSql = "SELECT m.sender_id FROM reports r " +
-                        "JOIN messages m ON r.message_id = m.id " +
-                        "WHERE r.id = ?";
-                PreparedStatement getUserIdStmt = conn.prepareStatement(getUserIdSql);
-                getUserIdStmt.setInt(1, reportId);
-                ResultSet rs = getUserIdStmt.executeQuery();
-
-                if (rs.next()) {
-                    int userId = rs.getInt("sender_id");
-
-                    // Блокируем пользователя
-                    String blockUserSql;
-                    if ("block_permanent".equals(decision)) {
-                        blockUserSql = "UPDATE users SET is_blocked = true, blocked_until = NULL WHERE id = ?";
-                    } else {
-                        blockUserSql = "UPDATE users SET is_blocked = true, blocked_until = NOW() + INTERVAL '? days' WHERE id = ?";
-                    }
-
-                    PreparedStatement blockUserStmt = conn.prepareStatement(blockUserSql);
-                    if ("block_permanent".equals(decision)) {
-                        blockUserStmt.setInt(1, userId);
-                    } else {
-                        blockUserStmt.setInt(1, days);
-                        blockUserStmt.setInt(2, userId);
-                    }
-                    blockUserStmt.executeUpdate();
-
-                    // Обновляем решение администратора
-                    String finalDecision = "block_permanent".equals(decision) ?
-                            "Пользователь заблокирован навсегда" :
-                            "Пользователь заблокирован на " + days + " дней";
-
-                    PreparedStatement updateDecisionStmt = conn.prepareStatement(
-                            "UPDATE reports SET admin_decision = ? WHERE id = ?");
-                    updateDecisionStmt.setString(1, finalDecision);
-                    updateDecisionStmt.setInt(2, reportId);
-                    updateDecisionStmt.executeUpdate();
-                }
-            }
-
-            conn.commit();
-            return true;
-
-        } catch (SQLException e) {
-            e.printStackTrace();
-            if (conn != null) {
-                try {
-                    conn.rollback();
-                } catch (SQLException ex) {
-                    ex.printStackTrace();
-                }
-            }
-            return false;
-        } finally {
-            if (conn != null) {
-                try {
-                    conn.setAutoCommit(true);
-                    conn.close();
-                } catch (SQLException e) {
-                    e.printStackTrace();
-                }
+                boolean deleted = rs.getBoolean("is_deleted");
+                String body = deleted ? "" : messageCrypto.decrypt(rs.getInt("mid"), rs.getInt("chat_id"),
+                    rs.getInt("sender_id"), rs.getString("content"));
+                boolean sticker = !deleted && "sticker".equals(rs.getString("file_type"));
+                items.add(new PendingReport(rs.getInt("id"), rs.getInt("sender_id"), rs.getString("username"),
+                    rs.getString("reporter"), rs.getString("reason"), rs.getTimestamp("created_at").toInstant().toString(),
+                    body, deleted || sticker ? null : rs.getString("file_name"), sticker ? rs.getString("file_url") : null,
+                    deleted));
             }
         }
+        return items;
     }
 
-    // Методы для администратора
-    public static List<User> getAllUsers() {
-        List<User> users = new ArrayList<>();
-        String sql = "SELECT * FROM users WHERE role = 'USER' ORDER BY username";
-
-        try (Connection conn = getConnection();
-             PreparedStatement stmt = conn.prepareStatement(sql)) {
-
-            ResultSet rs = stmt.executeQuery();
-            while (rs.next()) {
-                User user = mapUser(rs);
-                users.add(user);
-            }
-
-            System.out.println("✅ [DatabaseService] getAllUsers() вернул " + users.size() + " пользователей");
-
-        } catch (SQLException e) {
-            System.out.println("❌ Ошибка получения пользователей: " + e.getMessage());
-            e.printStackTrace();
-        }
-
-        return users;
-    }
-
-    public static boolean unblockUser(int userId) {
-        String sql = "UPDATE users SET is_blocked = false, blocked_until = NULL WHERE id = ?";
-        try (Connection conn = getConnection(); PreparedStatement stmt = conn.prepareStatement(sql)) {
-            stmt.setInt(1, userId);
-            boolean success = stmt.executeUpdate() > 0;
-
-            if (success) {
-                System.out.println("✅ Пользователь ID " + userId + " разблокирован");
-            }
-
-            return success;
-        } catch (SQLException e) {
-            System.out.println("❌ Ошибка разблокировки пользователя: " + e.getMessage());
-            return false;
-        }
-    }
-
-    // Вспомогательные методы маппинга
     private static User mapUser(ResultSet rs) throws SQLException {
         User user = new User();
         user.setId(rs.getInt("id"));
@@ -609,18 +560,17 @@ public class DatabaseService {
         user.setPassword(rs.getString("password"));
         user.setEmail(rs.getString("email"));
         user.setRole(rs.getString("role"));
+        user.sessionVersion = rs.getLong("session_version");
         user.setProfileImage(rs.getString("profile_image"));
-        user.setOnline(rs.getBoolean("is_online"));
         user.setBlocked(rs.getBoolean("is_blocked"));
-        user.setOnline(rs.getBoolean("is_online"));
-
 
         Timestamp lastSeen = rs.getTimestamp("last_seen");
         if (lastSeen != null) {
             user.setLastSeen(lastSeen.toLocalDateTime());
+            // После закрытия вкладки определяем статус по времени последнего запроса.
+            user.setOnline(rs.getBoolean("is_online") &&
+                    lastSeen.toInstant().isAfter(java.time.Instant.now().minusSeconds(90)));
         }
-
-        user.setOnline(rs.getBoolean("is_online"));
 
         Timestamp blockedUntil = rs.getTimestamp("blocked_until");
         if (blockedUntil != null) {
@@ -632,6 +582,10 @@ public class DatabaseService {
             user.setCreatedAt(createdAt.toLocalDateTime());
         }
 
+        if (!user.isCurrentlyBlocked()) {
+            user.setBlocked(false);
+            user.setBlockedUntil(null);
+        }
         return user;
     }
 
@@ -656,10 +610,12 @@ public class DatabaseService {
         message.setChatId(rs.getInt("chat_id"));
         message.setSenderId(rs.getInt("sender_id"));
         message.setSenderName(rs.getString("sender_name"));
-        message.setContent(rs.getString("content"));
+        message.setContent(messageCrypto.decrypt(message.getId(), message.getChatId(),
+                message.getSenderId(), rs.getString("content")));
         message.setDeleted(rs.getBoolean("is_deleted"));
+        message.setReplyToId(rs.getObject("reply_to_id", Integer.class));
+        message.setEditedAt(rs.getObject("edited_at", java.time.LocalDateTime.class));
 
-        // Добавить поля файла
         message.setHasFile(rs.getBoolean("has_file"));
         if (message.isHasFile()) {
             message.setFileName(rs.getString("file_name"));
@@ -674,24 +630,6 @@ public class DatabaseService {
         }
 
         return message;
-    }
-
-    private static Report mapReport(ResultSet rs) throws SQLException {
-        Report report = new Report();
-        report.setId(rs.getInt("id"));
-        report.setMessageId(rs.getInt("message_id"));
-        report.setReporterId(rs.getInt("reporter_id"));
-        report.setReporterName(rs.getString("reporter_name"));
-        report.setReason(rs.getString("reason"));
-        report.setStatus(rs.getString("status"));
-        report.setAdminDecision(rs.getString("admin_decision"));
-
-        Timestamp createdAt = rs.getTimestamp("created_at");
-        if (createdAt != null) {
-            report.setCreatedAt(createdAt.toLocalDateTime());
-        }
-
-        return report;
     }
 
     public static List<User> searchUsers(String query, int currentUserId) {
@@ -710,7 +648,6 @@ public class DatabaseService {
         return users;
     }
 
-    // Проверка, является ли пользователь уже контактом
     public static boolean isContact(int userId, int contactId) {
         String sql = "SELECT 1 FROM contacts WHERE user_id = ? AND contact_id = ?";
         try (Connection conn = getConnection(); PreparedStatement stmt = conn.prepareStatement(sql)) {
@@ -724,7 +661,6 @@ public class DatabaseService {
         }
     }
 
-    // Проверка, есть ли уже запрос
     public static boolean hasFriendRequest(int fromUserId, int toUserId) {
         String sql = "SELECT 1 FROM friend_requests WHERE from_user_id = ? AND to_user_id = ? AND status = 'PENDING'";
         try (Connection conn = getConnection(); PreparedStatement stmt = conn.prepareStatement(sql)) {
@@ -738,7 +674,6 @@ public class DatabaseService {
         }
     }
 
-    // Отправка запроса в друзья
     public static boolean sendFriendRequest(int fromUserId, int toUserId) {
         String sql = "INSERT INTO friend_requests (from_user_id, to_user_id, status) VALUES (?, ?, 'PENDING')";
         try (Connection conn = getConnection(); PreparedStatement stmt = conn.prepareStatement(sql)) {
@@ -751,7 +686,6 @@ public class DatabaseService {
         }
     }
 
-    // Получение входящих запросов
     public static List<FriendRequest> getIncomingRequests(int userId) {
         List<FriendRequest> requests = new ArrayList<>();
         String sql = "SELECT fr.*, u.username as from_username FROM friend_requests fr " +
@@ -769,14 +703,12 @@ public class DatabaseService {
         return requests;
     }
 
-    // Принятие запроса в друзья
     public static boolean acceptFriendRequest(int requestId, int userId) {
         Connection conn = null;
         try {
             conn = getConnection();
             conn.setAutoCommit(false);
 
-            // Получаем информацию о запросе
             String getRequestSql = "SELECT * FROM friend_requests WHERE id = ? AND to_user_id = ? AND status = 'PENDING'";
             PreparedStatement getStmt = conn.prepareStatement(getRequestSql);
             getStmt.setInt(1, requestId);
@@ -785,29 +717,22 @@ public class DatabaseService {
 
             if (rs.next()) {
                 int fromUserId = rs.getInt("from_user_id");
-                System.out.println("✅ Принятие запроса: " + requestId + ", от пользователя: " + fromUserId + ", к пользователю: " + userId);
 
-                // Обновляем статус запроса
                 String updateSql = "UPDATE friend_requests SET status = 'ACCEPTED' WHERE id = ?";
                 PreparedStatement updateStmt = conn.prepareStatement(updateSql);
                 updateStmt.setInt(1, requestId);
                 updateStmt.executeUpdate();
 
-                // Добавляем в контакты в обе стороны
-                addContact(conn, userId, fromUserId); // Текущий пользователь добавляет отправителя
-                addContact(conn, fromUserId, userId); // Отправитель добавляет текущего пользователя
+                addContact(conn, userId, fromUserId);
+                addContact(conn, fromUserId, userId);
 
                 conn.commit();
-                System.out.println("✅ Запрос принят, контакты созданы");
                 return true;
             } else {
-                System.out.println("❌ Запрос не найден или уже обработан");
                 conn.rollback();
                 return false;
             }
-
         } catch (SQLException e) {
-            System.out.println("❌ Ошибка принятия запроса: " + e.getMessage());
             if (conn != null) {
                 try {
                     conn.rollback();
@@ -836,11 +761,10 @@ public class DatabaseService {
             stmt.setInt(2, userId);
             stmt.executeUpdate();
         } catch (SQLException e) {
-            System.out.println("❌ Ошибка обновления статуса: " + e.getMessage());
+            System.err.println("Не удалось обновить статус: " + e.getSQLState());
         }
     }
 
-    // Метод для получения расширения файла (уже должен быть, но на всякий случай)
     public static String getFileExtension(String filename) {
         if (filename == null || filename.isEmpty()) {
             return "";
@@ -849,14 +773,12 @@ public class DatabaseService {
         return lastDot > 0 ? filename.substring(lastDot) : "";
     }
 
-
     public static void serveFile(@NotNull Context ctx, String filename) {
         try {
             java.nio.file.Path filePath = Paths.get("uploads/" + filename);
             if (Files.exists(filePath)) {
                 byte[] fileBytes = Files.readAllBytes(filePath);
 
-                // Определяем Content-Type по расширению файла
                 String contentType = "application/octet-stream";
                 if (filename.toLowerCase().endsWith(".jpg") || filename.toLowerCase().endsWith(".jpeg")) {
                     contentType = "image/jpeg";
@@ -870,7 +792,7 @@ public class DatabaseService {
                 ctx.status(404).result("File not found");
             }
         } catch (Exception e) {
-            System.out.println("❌ Ошибка отдачи файла: " + e.getMessage());
+            System.err.println("Ошибка чтения файла: " + e.getClass().getSimpleName());
             ctx.status(500).result("Error serving file");
         }
     }
@@ -880,10 +802,7 @@ public class DatabaseService {
         PreparedStatement stmt = conn.prepareStatement(sql);
         stmt.setInt(1, userId);
         stmt.setInt(2, contactId);
-        int affected = stmt.executeUpdate();
-        if (affected > 0) {
-            System.out.println("✅ Добавлен контакт: " + userId + " → " + contactId);
-        }
+        stmt.executeUpdate();
     }
 
     private static FriendRequest mapFriendRequest(ResultSet rs) throws SQLException {
@@ -896,8 +815,6 @@ public class DatabaseService {
         request.setCreatedAt(rs.getTimestamp("created_at").toLocalDateTime());
         return request;
     }
-
-    // Добавьте эти методы в класс DatabaseService
 
     public static User getUserByUsername(String username) {
         String sql = "SELECT * FROM users WHERE username = ?";
@@ -913,26 +830,17 @@ public class DatabaseService {
         return null;
     }
 
-    public static boolean updateUserPassword(int userId, String newPassword) {
-        String sql = "UPDATE users SET password = ? WHERE id = ?";
+    // Смена пароля и блокировка отзывают предыдущие сессии и коды.
+    public static boolean updateUserPassword(int userId, long version, String newPassword) {
+        String sql = "UPDATE users SET password=?, session_version=session_version+1 WHERE id=? AND session_version=?";
+        String hash = bcryptHasher.hashToString(12, newPassword.toCharArray());
         try (Connection conn = getConnection(); PreparedStatement stmt = conn.prepareStatement(sql)) {
-            // ХЕШИРУЕМ НОВЫЙ ПАРОЛЬ
-            String hashedPassword = bcryptHasher.hashToString(12, newPassword.toCharArray());
-
-            stmt.setString(1, hashedPassword);
+            stmt.setString(1, hash);
             stmt.setInt(2, userId);
-            boolean success = stmt.executeUpdate() > 0;
-
-            if (success) {
-                System.out.println("✅ Пароль обновлен для пользователя ID: " + userId);
-            } else {
-                System.out.println("❌ Не удалось обновить пароль для пользователя ID: " + userId);
-            }
-
-            return success;
+            stmt.setLong(3, version);
+            return stmt.executeUpdate() == 1;
         } catch (SQLException e) {
-            System.out.println("❌ Ошибка обновления пароля: " + e.getMessage());
-            e.printStackTrace();
+            System.err.println("Password update failed: " + e.getSQLState());
             return false;
         }
     }
@@ -944,170 +852,20 @@ public class DatabaseService {
         String uploadDir = "uploads/";
 
         try {
-            // Создаем директорию если нет
             Files.createDirectories(Paths.get(uploadDir));
 
-            // Сохраняем файл
             java.nio.file.Path filePath = Paths.get(uploadDir + filename);
             Files.copy(file.content(), filePath, StandardCopyOption.REPLACE_EXISTING);
 
-            System.out.println("✅ Файл сохранен: " + filename);
-
-            // Обновляем в БД
             String sql = "UPDATE users SET profile_image = ? WHERE id = ?";
             try (Connection conn = getConnection(); PreparedStatement stmt = conn.prepareStatement(sql)) {
                 stmt.setString(1, filename);
                 stmt.setInt(2, userId);
-                boolean success = stmt.executeUpdate() > 0;
-
-                if (success) {
-                    System.out.println("✅ Аватар обновлен в БД для пользователя: " + userId);
-                }
-                return success;
+                return stmt.executeUpdate() > 0;
             }
         } catch (Exception e) {
-            System.out.println("❌ Ошибка загрузки аватарки: " + e.getMessage());
             e.printStackTrace();
             return false;
         }
     }
-    // Метод для получения всех пользователей для админ-панели
-    public static List<User> getAllUsersForAdmin() {
-        System.out.println("🟡 [DatabaseService] getAllUsersForAdmin() вызван");
-
-        List<User> users = new ArrayList<>();
-        String sql = "SELECT * FROM users WHERE role = 'USER' ORDER BY username";
-
-        try (Connection conn = getConnection();
-             PreparedStatement stmt = conn.prepareStatement(sql)) {
-
-            ResultSet rs = stmt.executeQuery();
-            int count = 0;
-
-            while (rs.next()) {
-                count++;
-                User user = mapUser(rs); // Используйте существующий метод mapUser
-
-                System.out.println("   Найден пользователь " + count + ": " +
-                        user.getUsername() + " (ID: " + user.getId() + ")");
-
-                users.add(user);
-            }
-
-            System.out.println("✅ Всего найдено: " + count + " пользователей");
-
-        } catch (SQLException e) {
-            System.out.println("❌ Ошибка SQL: " + e.getMessage());
-            e.printStackTrace();
-        }
-
-        return users;
-    }
-
-    // Метод для блокировки пользователя
-    public static boolean blockUser(int userId, String type, String reason, String daysParam, int adminId) {
-        Connection conn = null;
-        try {
-            conn = getConnection();
-            conn.setAutoCommit(false);
-
-            System.out.println("🛠 Блокировка пользователя ID: " + userId +
-                    ", тип: " + type +
-                    ", причина: " + reason);
-
-            String sql;
-            int days = 0;
-
-            if ("permanent".equals(type)) {
-                sql = "UPDATE users SET is_blocked = true, blocked_until = NULL WHERE id = ?";
-            } else {
-                days = (daysParam != null && !daysParam.isEmpty()) ? Integer.parseInt(daysParam) : 1;
-                sql = "UPDATE users SET is_blocked = true, blocked_until = CURRENT_TIMESTAMP + INTERVAL '" + days + " days' WHERE id = ?";
-                System.out.println("📅 Блокировка на " + days + " дней");
-            }
-
-            PreparedStatement stmt = conn.prepareStatement(sql);
-            stmt.setInt(1, userId);
-            int affectedRows = stmt.executeUpdate();
-
-            boolean success = affectedRows > 0;
-
-            if (success) {
-                // Логируем действие
-                String details = "permanent".equals(type) ?
-                        "Постоянная блокировка" :
-                        "Временная блокировка на " + days + " дней";
-
-                logAdminAction(adminId, userId, "BLOCK", reason, details);
-
-                System.out.println("✅ Пользователь ID " + userId + " успешно заблокирован");
-            } else {
-                System.out.println("❌ Пользователь ID " + userId + " не найден");
-            }
-
-            conn.commit();
-            return success;
-
-        } catch (SQLException e) {
-            System.out.println("❌ SQL ошибка блокировки: " + e.getMessage());
-            e.printStackTrace();
-            if (conn != null) {
-                try {
-                    conn.rollback();
-                } catch (SQLException ex) {
-                    System.out.println("❌ Ошибка отката: " + ex.getMessage());
-                }
-            }
-            return false;
-        } catch (NumberFormatException e) {
-            System.out.println("❌ Ошибка парсинга дней: " + e.getMessage());
-            return false;
-        } finally {
-            if (conn != null) {
-                try {
-                    conn.setAutoCommit(true);
-                    conn.close();
-                } catch (SQLException e) {
-                    System.out.println("❌ Ошибка закрытия соединения: " + e.getMessage());
-                }
-            }
-        }
-    }
-
-
-
-    // Логирование действий администратора
-    private static void logAdminAction(int adminId, int targetUserId, String action, String reason, String details) {
-        String sql = "INSERT INTO admin_logs (admin_id, target_user_id, action, reason, details, created_at) " +
-                "VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)";
-
-        try (Connection conn = getConnection();
-             PreparedStatement stmt = conn.prepareStatement(sql)) {
-
-            stmt.setInt(1, adminId);
-            stmt.setInt(2, targetUserId);
-            stmt.setString(3, action);
-            stmt.setString(4, reason);
-            stmt.setString(5, details);
-
-            stmt.executeUpdate();
-
-            System.out.println("📝 Логирование: " + action + " пользователя " + targetUserId);
-
-        } catch (SQLException e) {
-            System.out.println("❌ Ошибка логирования: " + e.getMessage());
-        }
-    }
-
-    // Инвалидация сессий пользователя (симуляция)
-    private static void invalidateUserSessions(int userId) {
-        System.out.println("🚫 Инвалидация сессий для пользователя ID: " + userId);
-        // В реальном приложении здесь можно:
-        // 1. Удалить сессию из хранилища
-        // 2. Отправить WebSocket сообщение о блокировке
-        // 3. Записать в лог для последующей очистки
-    }
-
-
-
 }

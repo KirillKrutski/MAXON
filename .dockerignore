@@ -1,0 +1,8 @@
+*
+!pom.xml
+!src/
+!src/**
+
+**/.DS_Store
+**/*.swp
+**/WORKLOG.md

@@ -12,7 +12,6 @@ public class Chat {
     private LocalDateTime createdAt;
     private Message lastMessage;
 
-    // Конструкторы
     public Chat() {
         this.participants = new ArrayList<>();
         this.createdAt = LocalDateTime.now();
@@ -26,7 +25,6 @@ public class Chat {
         this.createdBy = createdBy;
     }
 
-    // Геттеры и сеттеры
     public int getId() { return id; }
     public void setId(int id) { this.id = id; }
 
@@ -51,7 +49,6 @@ public class Chat {
     public Message getLastMessage() { return lastMessage; }
     public void setLastMessage(Message lastMessage) { this.lastMessage = lastMessage; }
 
-    // Бизнес-логика
     public void addParticipant(User user) {
         if (participants.stream().noneMatch(p -> p.getId() == user.getId())) {
             participants.add(user);
@@ -92,7 +89,6 @@ public class Chat {
         }
     }
 
-    // Builder
     public static Builder builder() {
         return new Builder();
     }

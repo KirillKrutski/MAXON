@@ -1,5 +1,6 @@
 import io.javalin.Javalin;
-import io.javalin.http.Context;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.HashMap;
 import java.util.Map;
@@ -26,7 +27,6 @@ public class ChatController {
             ctx.json(users);
         });
 
-        // Отправка запроса в друзья - ТОЛЬКО ОДИН РАЗ
         app.post("/api/friend-request", ctx -> {
             User currentUser = ctx.sessionAttribute("user");
             if (currentUser == null) {
@@ -36,13 +36,11 @@ public class ChatController {
 
             int toUserId = Integer.parseInt(ctx.formParam("toUserId"));
 
-            // Проверяем, не является ли уже контактом
             if (DatabaseService.isContact(currentUser.getId(), toUserId)) {
                 ctx.json(Map.of("success", false, "message", "Пользователь уже в контактах"));
                 return;
             }
 
-            // Проверяем, не отправлен ли уже запрос
             if (DatabaseService.hasFriendRequest(currentUser.getId(), toUserId)) {
                 ctx.json(Map.of("success", false, "message", "Запрос уже отправлен"));
                 return;
@@ -53,7 +51,6 @@ public class ChatController {
                     success ? "Запрос отправлен" : "Ошибка отправки"));
         });
 
-        // Получение входящих запросов - ТОЛЬКО ОДИН РАЗ
         app.get("/api/friend-requests/incoming", ctx -> {
             User currentUser = ctx.sessionAttribute("user");
             if (currentUser == null) {
@@ -65,7 +62,6 @@ public class ChatController {
             ctx.json(requests);
         });
 
-        // Принятие запроса - ТОЛЬКО ОДИН РАЗ
         app.post("/api/friend-requests/{id}/accept", ctx -> {
             User currentUser = ctx.sessionAttribute("user");
             if (currentUser == null) {
@@ -79,7 +75,6 @@ public class ChatController {
                     success ? "Запрос принят" : "Ошибка"));
         });
 
-        // Отклонение запроса - ТОЛЬКО ОДИН РАЗ
         app.post("/api/friend-requests/{id}/reject", ctx -> {
             User currentUser = ctx.sessionAttribute("user");
             if (currentUser == null) {
@@ -88,11 +83,50 @@ public class ChatController {
             }
 
             int requestId = Integer.parseInt(ctx.pathParam("id"));
-            // Простая реализация - можно добавить метод в DatabaseService для отклонения
-            ctx.json(Map.of("success", true, "message", "Запрос отклонен"));
+            try (Connection db = DatabaseService.getConnection();
+                 PreparedStatement q = db.prepareStatement(
+                         "UPDATE friend_requests SET status='REJECTED' WHERE id=? AND to_user_id=? AND status='PENDING'")) {
+                q.setInt(1, requestId);
+                q.setInt(2, currentUser.getId());
+                ctx.json(Map.of("success", q.executeUpdate() == 1));
+            }
         });
 
-        // Получение контактов пользователя
+        app.delete("/api/contacts/{id}", ctx -> {
+            User me = ctx.sessionAttribute("user");
+            if (me == null) { ctx.status(401); return; }
+            int other = ctx.pathParamAsClass("id", Integer.class).get();
+            try (Connection db = DatabaseService.getConnection();
+                 PreparedStatement q = db.prepareStatement("""
+                         DELETE FROM contacts WHERE (user_id=? AND contact_id=?)
+                                                  OR (user_id=? AND contact_id=?)
+                         """)) {
+                q.setInt(1, me.getId());
+                q.setInt(2, other);
+                q.setInt(3, other);
+                q.setInt(4, me.getId());
+                ctx.json(Map.of("success", q.executeUpdate() > 0));
+            }
+        });
+
+        app.delete("/api/chats/{id}/history", ctx -> {
+            User me = ctx.sessionAttribute("user");
+            if (me == null) { ctx.status(401); return; }
+            int id = ctx.pathParamAsClass("id", Integer.class).get();
+            try (Connection db = DatabaseService.getConnection();
+                 PreparedStatement q = db.prepareStatement("""
+                         UPDATE chat_participants p
+                         SET cleared_through = GREATEST(p.cleared_through,
+                             COALESCE((SELECT max(m.id) FROM messages m WHERE m.chat_id=p.chat_id), 0))
+                         FROM chats c WHERE c.id=p.chat_id AND NOT c.is_group
+                         AND p.chat_id=? AND p.user_id=?
+                         """)) {
+                q.setInt(1, id);
+                q.setInt(2, me.getId());
+                ctx.json(Map.of("success", q.executeUpdate() == 1));
+            }
+        });
+
         app.get("/api/contacts", ctx -> {
             User currentUser = ctx.sessionAttribute("user");
             if (currentUser == null) {
@@ -101,7 +135,6 @@ public class ChatController {
             }
 
             List<User> contacts = DatabaseService.getUserContacts(currentUser.getId());
-            System.out.println("📞 Отправка контактов пользователю " + currentUser.getUsername() + ": " + contacts.size() + " контактов");
             ctx.json(contacts);
         });
     }

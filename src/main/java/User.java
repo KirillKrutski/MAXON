@@ -5,6 +5,7 @@ public class User {
     private String username;
     private String password;
     private String role;
+    long sessionVersion;
     private boolean isBlocked;
     private LocalDateTime blockedUntil;
     private LocalDateTime createdAt;
@@ -13,7 +14,6 @@ public class User {
     private boolean isOnline;
     private LocalDateTime lastSeen;
 
-    // Конструкторы
     public User() {
         this.role = "USER";
         this.isBlocked = false;
@@ -32,7 +32,6 @@ public class User {
         this.createdAt = createdAt != null ? createdAt : LocalDateTime.now();
     }
 
-    // Геттеры и сеттеры
     public int getId() {
         return id;
     }
@@ -56,6 +55,7 @@ public class User {
         this.email = email;
     }
 
+    @com.fasterxml.jackson.annotation.JsonIgnore
     public String getPassword() {
         return password;
     }
@@ -106,9 +106,9 @@ public class User {
 
     public void setLastSeen(LocalDateTime lastSeen) { this.lastSeen = lastSeen; }
 
+    @com.fasterxml.jackson.annotation.JsonFormat(pattern = "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'")
     public LocalDateTime getLastSeen() { return lastSeen; }
 
-    // Вспомогательные методы
     public boolean isAdmin() {
         return "ADMIN".equals(role);
     }
@@ -127,7 +127,6 @@ public class User {
         return !isCurrentlyBlocked();
     }
 
-    // Методы для блокировки
     public void blockPermanently() {
         this.isBlocked = true;
         this.blockedUntil = null;
@@ -143,7 +142,6 @@ public class User {
         this.blockedUntil = null;
     }
 
-    // equals и hashCode
     @Override
     public boolean equals(Object o) {
         if (this == o) return true;
@@ -159,7 +157,6 @@ public class User {
         return id;
     }
 
-    // toString
     @Override
     public String toString() {
         return "User{" +
@@ -172,7 +169,6 @@ public class User {
                 '}';
     }
 
-    // Builder pattern для удобного создания объектов
     public static class Builder {
         private int id;
         private String username;
@@ -228,17 +224,15 @@ public class User {
         }
     }
 
-    // Статический метод для создания builder
     public static Builder builder() {
         return new Builder();
     }
 
-    // Метод для создания копии пользователя (без пароля)
     public User copyWithoutPassword() {
         return new User(
                 this.id,
                 this.username,
-                null, // не копируем пароль
+                null,
                 this.email,
                 this.role,
                 this.isBlocked,
@@ -247,7 +241,6 @@ public class User {
         );
     }
 
-    // Валидация пользователя
     public boolean isValid() {
         return username != null && !username.trim().isEmpty() &&
                 password != null && !password.trim().isEmpty() &&
@@ -255,28 +248,26 @@ public class User {
                 role != null && (role.equals("USER") || role.equals("ADMIN"));
     }
 
-    // Проверка минимальных требований к паролю
     public boolean hasValidPassword() {
         return password != null && password.length() >= 3;
     }
 
-    // Метод для получения статуса онлайн
     public String getStatus() {
         if (isOnline) {
-            return "🟢 В сети";
+            return "В сети";
         } else if (lastSeen != null) {
             long minutesAgo = java.time.Duration.between(lastSeen, LocalDateTime.now()).toMinutes();
-            if (minutesAgo < 5) return "🟡 Был(а) только что";
-            else if (minutesAgo < 60) return "⚫ Был(а) " + minutesAgo + " мин назад";
-            else return "⚫ Был(а) " + (minutesAgo / 60) + " ч назад";
+            if (minutesAgo < 5) return "Был(а) только что";
+            else if (minutesAgo < 60) return "Был(а) " + minutesAgo + " мин назад";
+            else return "Был(а) " + (minutesAgo / 60) + " ч назад";
         }
-        return "⚫ Не в сети";
+        return "Не в сети";
     }
 
     public String getProfileImageUrl() {
         if (profileImage != null && !profileImage.isEmpty()) {
             return "/api/files/" + profileImage;
         }
-        return "/images/default-avatar.png"; // Дефолтная аватарка
+        return "/images/default-avatar.png";
     }
 }

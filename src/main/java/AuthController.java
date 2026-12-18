@@ -1,14 +1,29 @@
 import io.javalin.Javalin;
 import java.util.Map;
+import java.util.concurrent.*;
+import java.nio.charset.StandardCharsets;
 
 public class AuthController {
+    private static final ResetCodes codes = new ResetCodes();
+    private static final ThreadPoolExecutor mail = new ThreadPoolExecutor(1, 2, 30, TimeUnit.SECONDS,
+            new ArrayBlockingQueue<>(8), Thread.ofPlatform().daemon().factory());
+
+    private static void deliver(String username) {
+        User user = DatabaseService.getUserByUsername(username);
+        if (user == null || user.getEmail() == null || user.getEmail().toLowerCase(java.util.Locale.ROOT).matches(".*[.](test|invalid)")) return;
+        String code = codes.issue(username, new ResetCodes.Account(user.getId(), user.sessionVersion),
+                System.currentTimeMillis());
+        if (!EmailService.sendCode(user.getEmail(), code)) codes.discard(username, code);
+    }
+
+    private static boolean tooLong(String password) {
+        return password.getBytes(StandardCharsets.UTF_8).length > 72;
+    }
+
     public static void setupRoutes(Javalin app) {
-        // API для входа
         app.post("/api/login", ctx -> {
             String username = ctx.formParam("username");
             String password = ctx.formParam("password");
-
-            System.out.println("🔐 Попытка входа: " + username);
 
             if (username == null || password == null || username.trim().isEmpty()) {
                 ctx.json(Map.of("success", false, "message", "Заполните все поля"));
@@ -17,23 +32,21 @@ public class AuthController {
 
             User user = DatabaseService.authenticateUser(username.trim(), password);
             if (user != null) {
-                System.out.println("✅ Успешный вход: " + username + " (роль: " + user.getRole() + ")");
                 DatabaseService.updateUserOnlineStatus(user.getId(), true);
+                ctx.req().getSession();
+                ctx.req().changeSessionId();
+                ctx.sessionAttribute("loginVersion", user.sessionVersion);
                 ctx.sessionAttribute("user", user);
                 ctx.json(Map.of("success", true, "role", user.getRole()));
             } else {
-                System.out.println("❌ Неудачный вход: " + username);
                 ctx.json(Map.of("success", false, "message", "Неверное имя пользователя или пароль"));
             }
         });
 
-        // API для регистрации
         app.post("/api/register", ctx -> {
             String username = ctx.formParam("username");
             String password = ctx.formParam("password");
-            String email = ctx.formParam("email"); // Добавляем email
-
-            System.out.println("📝 Попытка регистрации: " + username + ", email: " + email);
+            String email = ctx.formParam("email");
 
             if (username == null || password == null || email == null ||
                     username.trim().isEmpty() || email.trim().isEmpty()) {
@@ -46,12 +59,11 @@ public class AuthController {
                 return;
             }
 
-            if (password.length() < 3) {
-                ctx.json(Map.of("success", false, "message", "Пароль должен содержать минимум 3 символа"));
+            if (password.isBlank() || password.length() < 3 || tooLong(password)) {
+                ctx.json(Map.of("success", false, "message", "Пароль должен содержать минимум 3 символа и не более 72 байт"));
                 return;
             }
 
-            // Простая валидация email
             if (!email.contains("@") || !email.contains(".")) {
                 ctx.json(Map.of("success", false, "message", "Введите корректный email адрес"));
                 return;
@@ -59,54 +71,52 @@ public class AuthController {
 
             boolean success = DatabaseService.registerUser(username, password, email);
             if (success) {
-                System.out.println("✅ Успешная регистрация: " + username + " (" + email + ")");
                 ctx.json(Map.of("success", true, "message", "Регистрация успешна! Теперь войдите в систему."));
             } else {
-                System.out.println("❌ Неудачная регистрация: " + username);
                 ctx.json(Map.of("success", false, "message", "Имя пользователя или email уже заняты"));
             }
         });
 
-        // API для восстановления пароля
         app.post("/api/forgot-password", ctx -> {
             String username = ctx.formParam("username");
-
-            System.out.println("🔐 Запрос восстановления пароля для: " + username);
-
-            if (username == null || username.trim().isEmpty()) {
-                ctx.json(Map.of("success", false, "message", "Введите имя пользователя"));
+            if (!EmailService.configured()) {
+                ctx.status(503).json(Map.of("success", false, "message", "Отправка писем пока не настроена"));
                 return;
             }
-
-            // Ищем пользователя
-            User user = DatabaseService.getUserByUsername(username);
-            if (user == null || user.getEmail() == null) {
-                // Для безопасности не сообщаем, что пользователь не существует
-                ctx.json(Map.of("success", true, "message", "Если пользователь существует и у него указан email, на него отправлен временный пароль"));
+            if (username == null || username.isBlank() || username.length() > 256) {
+                ctx.status(400).json(Map.of("success", false, "message", "Проверьте имя пользователя"));
                 return;
             }
-
-            // Генерируем временный пароль
-            String tempPassword = EmailService.generateTempPassword();
-
-            // Обновляем пароль в базе данных (он автоматически захешируется в DatabaseService)
-            boolean passwordUpdated = DatabaseService.updateUserPassword(user.getId(), tempPassword);
-
-            if (passwordUpdated) {
-                // Отправляем email с временным паролем
-                boolean emailSent = EmailService.sendPasswordResetEmail(user.getEmail(), tempPassword);
-
-                if (emailSent) {
-                    ctx.json(Map.of("success", true, "message", "Временный пароль отправлен на ваш email"));
-                } else {
-                    ctx.json(Map.of("success", false, "message", "Ошибка отправки email. Обратитесь к администратору."));
-                }
-            } else {
-                ctx.json(Map.of("success", false, "message", "Ошибка обновления пароля"));
+            String name = username.strip();
+            if (!codes.reserve(name, System.currentTimeMillis())) {
+                ctx.status(429).json(Map.of("success", false, "message", "Повторите запрос через минуту"));
+                return;
+            }
+            try {
+                mail.execute(() -> deliver(name));
+                ctx.json(Map.of("success", true));
+            } catch (RejectedExecutionException e) {
+                ctx.status(503).json(Map.of("success", false, "message", "Почта занята. Попробуйте через минуту"));
             }
         });
 
-        // API для смены пароля
+        app.post("/api/reset-password", ctx -> {
+            String username = ctx.formParam("username");
+            String code = ctx.formParam("code");
+            String password = ctx.formParam("password");
+            if (password == null || password.isBlank() || password.length() < 8 || tooLong(password)) {
+                ctx.status(400).json(Map.of("success", false, "message", "Минимум 8 символов, максимум 72 байта"));
+                return;
+            }
+            ResetCodes.Account account = username == null || code == null || !code.matches("[0-9]{8}") ? null
+                    : codes.consume(username.strip(), code, System.currentTimeMillis());
+            if (account == null || !DatabaseService.updateUserPassword(account.id(), account.version(), password)) {
+                ctx.status(400).json(Map.of("success", false, "message", "Код неверный или устарел. Проверьте код или запросите новый."));
+                return;
+            }
+            ctx.json(Map.of("success", true));
+        });
+
         app.post("/api/change-password", ctx -> {
             User currentUser = ctx.sessionAttribute("user");
             if (currentUser == null) {
@@ -117,65 +127,52 @@ public class AuthController {
             String currentPassword = ctx.formParam("currentPassword");
             String newPassword = ctx.formParam("newPassword");
 
-            System.out.println("🔐 Запрос смены пароля для пользователя: " + currentUser.getUsername());
-
             if (currentPassword == null || newPassword == null ||
                     currentPassword.trim().isEmpty() || newPassword.trim().isEmpty()) {
                 ctx.json(Map.of("success", false, "message", "Заполните все поля"));
                 return;
             }
 
-            if (newPassword.length() < 3) {
-                ctx.json(Map.of("success", false, "message", "Новый пароль должен содержать минимум 3 символа"));
+            if (newPassword.length() < 3 || tooLong(newPassword)) {
+                ctx.json(Map.of("success", false, "message", "Новый пароль должен содержать минимум 3 символа и не более 72 байт"));
                 return;
             }
 
-            // Проверяем текущий пароль
             User verifiedUser = DatabaseService.authenticateUser(currentUser.getUsername(), currentPassword);
             if (verifiedUser == null) {
                 ctx.json(Map.of("success", false, "message", "Неверный текущий пароль"));
                 return;
             }
 
-            // Меняем пароль
-            boolean success = DatabaseService.updateUserPassword(currentUser.getId(), newPassword);
+            boolean success = DatabaseService.updateUserPassword(currentUser.getId(), currentUser.sessionVersion, newPassword);
 
             if (success) {
-                System.out.println("✅ Пароль успешно изменен для пользователя: " + currentUser.getUsername());
-
-                // Обновляем пользователя в сессии (если нужно)
+                ctx.sessionAttribute("loginVersion", currentUser.sessionVersion + 1);
                 User updatedUser = DatabaseService.getUserById(currentUser.getId());
                 ctx.sessionAttribute("user", updatedUser);
 
                 ctx.json(Map.of("success", true, "message", "Пароль успешно изменен"));
             } else {
-                System.out.println("❌ Ошибка изменения пароля для пользователя: " + currentUser.getUsername());
                 ctx.json(Map.of("success", false, "message", "Ошибка изменения пароля"));
             }
         });
 
-        // Получение текущего пользователя
         app.get("/api/user/current", ctx -> {
             User user = ctx.sessionAttribute("user");
             if (user != null) {
-                ctx.json(user);
+                ctx.json(DatabaseService.getUserById(user.getId()));
             } else {
                 ctx.status(401).json(Map.of("error", "Not authenticated"));
             }
         });
 
-        // Выход
         app.post("/api/logout", ctx -> {
             User currentUser = ctx.sessionAttribute("user");
             if (currentUser != null) {
-                System.out.println("🚪 Выход пользователя: " + currentUser.getUsername());
-
-                // ОБНОВЛЯЕМ СТАТУС ОФФЛАЙН
                 DatabaseService.updateUserOnlineStatus(currentUser.getId(), false);
             }
             ctx.req().getSession().invalidate();
             ctx.redirect("/");
         });
-
     }
 }

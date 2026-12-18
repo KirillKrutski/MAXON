@@ -1,72 +1,57 @@
-import jakarta.mail.*;
-import jakarta.mail.internet.*;
+import jakarta.mail.Session;
+import jakarta.mail.Transport;
+import jakarta.mail.internet.InternetAddress;
+import jakarta.mail.internet.MimeMessage;
 import java.util.Properties;
-import java.util.Random;
 
-public class EmailService {
-    // ЗАМЕНИТЕ НА ВАШИ РЕАЛЬНЫЕ ДАННЫЕ
-    private static final String SMTP_HOST = "smtp.gmail.com";
-    private static final String SMTP_PORT = "587";
-    private static final String EMAIL_USERNAME = "kirillevgrafov2003@gmail.com"; // Ваш реальный Gmail
-    private static final String EMAIL_PASSWORD = "pqaf hmse xjzv nmlp"; // Ваш реальный пароль приложения
+public final class EmailService {
+    private static final String USER = System.getenv().getOrDefault("FLUPPY_MAIL_USER", "").strip();
+    private static final String PASSWORD = System.getenv().getOrDefault("FLUPPY_MAIL_PASSWORD", "");
 
-    private static final Random random = new Random();
-
-    public static String generateTempPassword() {
-        String chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
-        StringBuilder password = new StringBuilder();
-        for (int i = 0; i < 10; i++) {
-            password.append(chars.charAt(random.nextInt(chars.length())));
-        }
-        return password.toString();
+    static boolean configured() {
+        return !USER.isBlank() && !PASSWORD.isBlank();
     }
 
-    public static boolean sendPasswordResetEmail(String toEmail, String tempPassword) {
+    static String login(String address) {
+        int at = address.indexOf('@');
+        String domain = address.substring(at+1).toLowerCase(java.util.Locale.ROOT);
+        return at > 0 && (domain.equals("yandex.ru") || domain.equals("ya.ru")) ? address.substring(0,at) : address;
+    }
+
+    static Session session() {
+        Properties props = new Properties();
+        props.setProperty("mail.smtp.host", "smtp.yandex.ru");
+        props.setProperty("mail.smtp.port", "465");
+        props.setProperty("mail.smtp.auth", "true");
+        props.setProperty("mail.smtp.ssl.enable", "true");
+        props.setProperty("mail.smtp.ssl.checkserveridentity", "true");
+        for (String timeout : new String[]{"connectiontimeout","timeout","writetimeout"}) {
+            props.setProperty("mail.smtp." + timeout, "10000");
+        }
+        return Session.getInstance(props);
+    }
+
+    static MimeMessage message(Session session, String from, String to, String subject, String text)
+            throws jakarta.mail.MessagingException {
+        MimeMessage message = new MimeMessage(session);
+        message.setFrom(new InternetAddress(from, true));
+        message.setRecipient(jakarta.mail.Message.RecipientType.TO, new InternetAddress(to, true));
+        message.setSubject(subject, "UTF-8");
+        message.setText(text, "UTF-8");
+        return message;
+    }
+
+    static boolean sendCode(String to, String code) {
+        if (!configured()) return false;
         try {
-            Properties props = new Properties();
-            props.put("mail.smtp.auth", "true");
-            props.put("mail.smtp.starttls.enable", "true");
-            props.put("mail.smtp.host", SMTP_HOST);
-            props.put("mail.smtp.port", SMTP_PORT);
-            props.put("mail.smtp.ssl.trust", SMTP_HOST);
-            // Добавляем дополнительные настройки
-            props.put("mail.smtp.ssl.protocols", "TLSv1.2");
-            props.put("mail.smtp.starttls.required", "true");
-
-            Session session = Session.getInstance(props, new Authenticator() {
-                protected PasswordAuthentication getPasswordAuthentication() {
-                    return new PasswordAuthentication(EMAIL_USERNAME, EMAIL_PASSWORD);
-                }
-            });
-
-            // Включаем отладку для диагностики
-            session.setDebug(true);
-
-            MimeMessage message = new MimeMessage(session);
-            message.setFrom(new InternetAddress(EMAIL_USERNAME));
-            message.setRecipients(jakarta.mail.Message.RecipientType.TO, InternetAddress.parse(toEmail));
-            message.setSubject("Восстановление пароля - FLUPPY");
-            message.setSentDate(new java.util.Date());
-
-            String emailContent = "<h3>Восстановление пароля</h3>" +
-                    "<p>Вы запросили восстановление пароля для вашего аккаунта в Chat Application.</p>" +
-                    "<p><strong>Временный пароль для входа:</strong> " + tempPassword + "</p>" +
-                    "<p>После входа в систему рекомендуется сменить пароль в настройках профиля.</p>" +
-                    "<br><p><em>Если вы не запрашивали восстановление пароля, проигнорируйте это письмо.</em></p>";
-
-            message.setContent(emailContent, "text/html; charset=utf-8");
-
-            System.out.println("🔄 Попытка отправки email на: " + toEmail);
-            System.out.println("📧 Отправитель: " + EMAIL_USERNAME);
-
-            Transport.send(message);
-            System.out.println("✅ Письмо с временным паролем отправлено на: " + toEmail);
+            MimeMessage message = message(session(), USER, to, "Fluppy · Восстановление пароля",
+                    "Код для смены пароля в Fluppy — " + code +
+                    "\n\nВведите его в течение 15 минут. Никому не сообщайте код." +
+                    "\nЕсли вы не запрашивали смену пароля, просто проигнорируйте это письмо.");
+            Transport.send(message, login(USER), PASSWORD);
             return true;
-
         } catch (Exception e) {
-            System.out.println("❌ Ошибка отправки email: " + e.getMessage());
-            System.out.println("⚠️ Для тестирования временный пароль: " + tempPassword);
-            e.printStackTrace();
+            System.err.println("Reset email could not be sent (" + e.getClass().getSimpleName() + ")");
             return false;
         }
     }

@@ -1,10 +1,10 @@
 import io.javalin.Javalin;
+import io.javalin.config.SizeUnit;
 import io.javalin.http.staticfiles.Location;
 import io.javalin.rendering.template.JavalinThymeleaf;
 import io.javalin.json.JavalinJackson;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
-import com.fasterxml.jackson.core.JsonGenerator;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import org.thymeleaf.TemplateEngine;
 import org.thymeleaf.templateresolver.ClassLoaderTemplateResolver;
@@ -12,34 +12,58 @@ import java.util.HashMap;
 import java.util.Map;
 
 public class Main {
-    public static void main(String[] args) {
-        PasswordMigration.migratePasswords();
+    public static void main(String[] args) throws Exception {
+        String host = System.getenv().getOrDefault("APP_HOST", "127.0.0.1");
+        String password = LocalHttps.password();
         ObjectMapper objectMapper = createObjectMapper();
 
         Javalin app = Javalin.create(config -> {
-            // Статические файлы (CSS, JS) из public
+            LocalHttps.configure(config, host, password);
+            // 10 МиБ на вложение и запас для подписи и multipart-заголовков.
+            config.http.maxRequestSize = 11 * 1024 * 1024;
+            config.jetty.multipartConfig.maxFileSize(11 * 1024 * 1024, SizeUnit.BYTES);
+            config.jetty.multipartConfig.maxTotalRequestSize(11 * 1024 * 1024, SizeUnit.BYTES);
+            config.jetty.multipartConfig.maxInMemoryFileSize(256 * 1024, SizeUnit.BYTES);
+
             config.staticFiles.add(staticFiles -> {
                 staticFiles.hostedPath = "/";
                 staticFiles.directory = "/public";
                 staticFiles.location = Location.CLASSPATH;
             });
 
-            // Thymeleaf для HTML из templates
             config.fileRenderer(new JavalinThymeleaf(createTemplateEngine()));
 
-            //настройка JSON mapper
             config.jsonMapper(new JavalinJackson(objectMapper, true));
         });
 
-        // API маршруты
+        app.before(ctx -> {
+            ctx.header("Cache-Control", "no-store");
+            ctx.header("X-Content-Type-Options", "nosniff");
+            ctx.header("X-Frame-Options", "DENY");
+            String path = ctx.path();
+            boolean page = path.equals("/admin") || path.equals("/chat");
+            if (!page && (!path.startsWith("/api/") || path.equals("/api/logout") || path.equals("/api/login"))) return;
+            User viewer = ctx.sessionAttribute("user");
+            if (viewer == null) return;
+            User fresh = DatabaseService.getUserById(viewer.getId());
+            Long version = ctx.sessionAttribute("loginVersion");
+            if (fresh == null || fresh.isCurrentlyBlocked() || version == null || version != fresh.sessionVersion
+                    || !fresh.getRole().equals(viewer.getRole())) {
+                ctx.req().getSession().invalidate();
+                if (page) { ctx.redirect("/"); return; }
+                throw new io.javalin.http.UnauthorizedResponse("Войдите заново");
+            }
+        });
+
         AuthController.setupRoutes(app);
+        ProfileController.setupRoutes(app);
         ChatController.setupRoutes(app);
+        DialogController.setupRoutes(app);
         MessageController.setupRoutes(app);
         AdminController.setupRoutes(app);
 
-        // HTML маршруты
         app.get("/", ctx -> {
-            ctx.render("login.html");
+            ctx.render("login.html", Map.of("mailReady", EmailService.configured()));
         });
 
         app.get("/chat", ctx -> {
@@ -67,20 +91,10 @@ public class Main {
             ctx.render("admin.html", model);
         });
 
-        // CORS
-        app.before(ctx -> {
-            ctx.header("Access-Control-Allow-Origin", "*");
-            ctx.header("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS");
-            ctx.header("Access-Control-Allow-Headers", "Content-Type, Authorization");
-            System.out.println(ctx.method() + " " + ctx.path());
-        });
-
-        // Запуск сервера
-        String host = "0.0.0.0";
-        int port = 8080;
-
-        app.start(host, port);
-        showNetworkInfo(port);
+        DatabaseService.initializeMessages();
+        app.start(host, LocalHttps.PORT);
+        LocalHttps.redirectBookmarks(host);
+        System.out.println("Fluppy: " + LocalHttps.URL);
     }
 
     private static ObjectMapper createObjectMapper() {
@@ -93,33 +107,10 @@ public class Main {
     private static TemplateEngine createTemplateEngine() {
         TemplateEngine templateEngine = new TemplateEngine();
         ClassLoaderTemplateResolver templateResolver = new ClassLoaderTemplateResolver();
-        templateResolver.setPrefix("/templates/");
+        templateResolver.setPrefix("templates/");
         templateResolver.setSuffix(".html");
         templateResolver.setCharacterEncoding("UTF-8");
         templateEngine.setTemplateResolver(templateResolver);
         return templateEngine;
-    }
-
-    private static void showNetworkInfo(int port) {
-        try {
-            System.out.println("🎉 Сервер запущен!");
-            System.out.println("📍 Локальный: http://localhost:" + port);
-
-            java.util.Enumeration<java.net.NetworkInterface> interfaces = java.net.NetworkInterface.getNetworkInterfaces();
-            while (interfaces.hasMoreElements()) {
-                java.net.NetworkInterface iface = interfaces.nextElement();
-                if (iface.isUp() && !iface.isLoopback()) {
-                    java.util.Enumeration<java.net.InetAddress> addresses = iface.getInetAddresses();
-                    while (addresses.hasMoreElements()) {
-                        java.net.InetAddress addr = addresses.nextElement();
-                        if (addr instanceof java.net.Inet4Address) {
-                            System.out.println("🌐 Сетевой: http://" + addr.getHostAddress() + ":" + port);
-                        }
-                    }
-                }
-            }
-        } catch (Exception e) {
-            System.out.println("❌ Ошибка сети: " + e.getMessage());
-        }
     }
 }
