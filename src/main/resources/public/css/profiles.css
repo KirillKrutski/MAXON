@@ -1,0 +1,108 @@
+#myPremiumBadge { color: #a46700; }
+#myDisplayName { overflow-wrap: anywhere; }
+#premiumButton[data-active="true"] { background: #fff1bd; color: #764300; }
+.profile-trigger { cursor: pointer; }
+.profile-trigger:hover { text-decoration: underline; }
+
+.profile-dialog {
+    margin: auto;
+    border: 0;
+    border-radius: 20px;
+    box-shadow: 0 22px 65px #18264b40;
+    color: #222c43;
+    width: min(420px, 94vw);
+    max-height: 90vh;
+    overflow: auto;
+    padding: 22px;
+    font: 15px/1.45 'Segoe UI', system-ui, sans-serif;
+    overflow-wrap: anywhere;
+}
+.profile-dialog::backdrop { background: #16203973; }
+.profile-dialog [hidden] { display: none; }
+.profile-bar, .profile-identity, .profile-buttons {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+.profile-bar { justify-content: space-between; margin-bottom: 18px; }
+.profile-bar h2 { font-size: 1.08rem; }
+.profile-dialog button {
+    border: 0;
+    border-radius: 10px;
+    padding: 10px 12px;
+    font: inherit;
+    font-size: .88rem;
+    font-weight: 600;
+    cursor: pointer;
+}
+.profile-dialog button:hover { filter: brightness(.96); }
+.profile-dialog button:disabled { opacity: .6; cursor: wait; }
+.profile-dialog :focus-visible { outline: 3px solid #939ff3; outline-offset: 2px; }
+.profile-dialog .profile-close {
+    color: #47516b;
+    background: #f0f3f9;
+    border-radius: 50%;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    font-size: 20px;
+}
+.profile-identity { gap: 18px; }
+.profile-identity h3, .profile-offer h3 { font-size: 1.3rem; line-height: 1.25; }
+.profile-portrait {
+    width: 76px;
+    height: 76px;
+    flex-shrink: 0;
+    border-radius: 50%;
+    object-fit: cover;
+    background: #e8edfb;
+}
+.profile-portrait.is-premium { outline: 3px solid #e8b64c; outline-offset: 3px; }
+.profile-login, .profile-presence, .profile-note, .profile-facts dt {
+    font-size: .85rem;
+    color: #58677f;
+}
+.profile-presence.is-online, .profile-notice { color: #177757; }
+.profile-star {
+    width: fit-content;
+    border-radius: 20px;
+    padding: 4px 12px;
+    margin-top: 16px;
+    font-weight: 600;
+    font-size: .8rem;
+    background: #fff1bd;
+    color: #764300;
+}
+.profile-facts { margin-top: 20px; border-top: 1px solid #e3e7ed; }
+.profile-facts dt { margin-top: 14px; }
+.profile-facts dd { white-space: pre-wrap; }
+.profile-buttons { margin-top: 20px; flex-wrap: wrap; }
+.profile-buttons button { flex: 1 1 auto; }
+.profile-primary { background: #4b5ac6; color: white; }
+.profile-secondary { background: #eef0fd; color: #394792; }
+.profile-editor label { display: block; font-size: .9rem; font-weight: 600; }
+.profile-editor :is(input,textarea) {
+    display: block;
+    padding: 9px 10px;
+    border-radius: 8px;
+    border: 1px solid #c9d1df;
+    font-family: inherit;
+    font-size: 1rem;
+    line-height: 1.4;
+    font-weight: 400;
+    color: inherit;
+    width: 100%;
+    margin: 4px 0 14px;
+    resize: vertical;
+}
+.profile-offer {
+    background: linear-gradient(128deg, #34489c, #6e459d);
+    padding: 20px;
+    margin-bottom: 14px;
+    border-radius: 14px;
+    color: white;
+}
+.profile-offer span { font-size: .8rem; font-weight: 700; color: #ffe599; }
+.profile-offer h3 { margin: 12px 0 8px; }
+.profile-notice { margin-top: 12px; font-size: .88rem; }
+.profile-notice.is-error { color: #b52a31; }

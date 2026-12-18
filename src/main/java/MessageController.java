@@ -1,168 +1,48 @@
 import io.javalin.Javalin;
 import io.javalin.http.Context;
 import io.javalin.http.UploadedFile;
-import com.fasterxml.jackson.databind.ObjectMapper;
 
+import java.io.IOException;
+import java.io.InputStream;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.nio.file.Paths;
-import java.nio.file.StandardCopyOption;
+import java.nio.file.Path;
+import java.sql.SQLException;
 import java.util.*;
-import java.time.LocalDateTime;
 
 public class MessageController {
-    private static final ObjectMapper objectMapper = new ObjectMapper();
+    private static final Path UPLOADS = Path.of("uploads", "chat_files");
+    private static final String FILE_URL = "/api/files/chat_files/";
+    private static final int MAX_BYTES = 10 * 1024 * 1024;
+    private static final Set<String> REACTIONS = Set.of("👍", "❤️", "😂", "🔥", "😮", "😢");
 
     public static void setupRoutes(Javalin app) {
-        // Отправка сообщения (ОБЫЧНОЕ)
-        app.post("/api/messages/send", ctx -> {
-            User currentUser = ctx.sessionAttribute("user");
-            if (currentUser == null) {
-                ctx.status(401).json(Map.of("success", false, "message", "Not authenticated"));
-                return;
-            }
+        app.post("/api/messages/send", MessageController::send);
+        app.post("/api/messages/send-with-file", MessageController::send);
+        app.post("/api/messages/upload-file", MessageController::send);
+        app.get("/api/files/chat_files/{filename}", MessageController::download);
+        app.patch("/api/messages/{messageId}", ctx -> changeMessage(ctx, false));
+        app.post("/api/messages/{messageId}/reaction", ctx -> changeMessage(ctx, true));
 
-            if (!currentUser.canSendMessages()) {
-                ctx.json(Map.of("success", false, "message", "Вы заблокированы и не можете отправлять сообщения"));
-                return;
-            }
-
-            String chatIdParam = ctx.formParam("chatId");
-            String content = ctx.formParam("content");
-
-            if (chatIdParam == null || content == null || content.trim().isEmpty()) {
-                ctx.json(Map.of("success", false, "message", "Неверные параметры"));
-                return;
-            }
-
-            try {
-                int chatId = Integer.parseInt(chatIdParam);
-                boolean success = DatabaseService.sendMessage(chatId, currentUser.getId(), content.trim());
-
-                if (success) {
-                    ctx.json(Map.of("success", true, "message", "Сообщение отправлено"));
-                } else {
-                    ctx.json(Map.of("success", false, "message", "Ошибка отправки сообщения"));
-                }
-            } catch (NumberFormatException e) {
-                ctx.json(Map.of("success", false, "message", "Неверный ID чата"));
-            }
-        });
-
-        // ОТПРАВКА СООБЩЕНИЯ С ФАЙЛОМ (НОВЫЙ ЭНДПОИНТ)
-        app.post("/api/messages/send-with-file", ctx -> {
-            User currentUser = ctx.sessionAttribute("user");
-            if (currentUser == null) {
-                ctx.status(401).json(Map.of("success", false, "message", "Not authenticated"));
-                return;
-            }
-
-            if (!currentUser.canSendMessages()) {
-                ctx.json(Map.of("success", false, "message", "Вы заблокированы и не можете отправлять сообщения"));
-                return;
-            }
-
-            String chatIdParam = ctx.formParam("chatId");
-            String content = ctx.formParam("content");
-            UploadedFile file = ctx.uploadedFile("file");
-
-            if (chatIdParam == null || (content == null && file == null)) {
-                ctx.json(Map.of("success", false, "message", "Неверные параметры"));
-                return;
-            }
-
-            try {
-                int chatId = Integer.parseInt(chatIdParam);
-
-                // Если есть файл
-                if (file != null) {
-                    // Проверяем размер файла
-                    if (file.size() > 10 * 1024 * 1024) {
-                        ctx.json(Map.of("success", false, "message", "Файл слишком большой (макс. 10MB)"));
-                        return;
-                    }
-
-                    // Получаем оригинальное имя и расширение
-                    String originalFilename = file.filename();
-                    if (originalFilename == null || originalFilename.isEmpty()) {
-                        ctx.json(Map.of("success", false, "message", "Имя файла не указано"));
-                        return;
-                    }
-
-                    String fileExtension = getFileExtension(originalFilename);
-
-                    // Создаем уникальное имя для хранения
-                    String storedFilename = "chat_" + chatId + "_" + currentUser.getId() +
-                            "_" + System.currentTimeMillis() + fileExtension;
-
-                    // Создаем директорию, если не существует
-                    String uploadDir = "uploads/chat_files/";
-                    Files.createDirectories(Paths.get(uploadDir));
-
-                    // Сохраняем файл на диск
-                    java.nio.file.Path filePath = Paths.get(uploadDir + storedFilename);
-                    Files.copy(file.content(), filePath, StandardCopyOption.REPLACE_EXISTING);
-
-                    // Определяем тип файла
-                    String fileType = determineFileType(fileExtension);
-                    String fileUrl = "/api/files/chat_files/" + storedFilename;
-
-                    // ВАЖНО: Сохраняем в БД через новый метод
-                    boolean success = DatabaseService.sendMessageWithFile(
-                            chatId,
-                            currentUser.getId(),
-                            content != null ? content.trim() : "",
-                            originalFilename,
-                            fileType,
-                            fileUrl,
-                            file.size()
-                    );
-
-                    if (success) {
-                        ctx.json(Map.of(
-                                "success", true,
-                                "message", "Файл отправлен",
-                                "fileUrl", fileUrl
-                        ));
-                    } else {
-                        // Откатываем: удаляем файл с диска
-                        Files.deleteIfExists(filePath);
-                        ctx.json(Map.of("success", false, "message", "Ошибка сохранения в БД"));
-                    }
-                } else {
-                    // Если файла нет, отправляем обычное сообщение
-                    boolean success = DatabaseService.sendMessage(
-                            chatId,
-                            currentUser.getId(),
-                            content != null ? content.trim() : ""
-                    );
-                    ctx.json(Map.of("success", success, "message",
-                            success ? "Сообщение отправлено" : "Ошибка отправки"));
-                }
-            } catch (Exception e) {
-                System.err.println("❌ Ошибка отправки файла: " + e.getMessage());
-                e.printStackTrace();
-                ctx.json(Map.of("success", false, "message", "Ошибка сервера: " + e.getMessage()));
-            }
-        });
-
-        // Получение сообщений чата
         app.get("/api/chats/{chatId}/messages", ctx -> {
-            User currentUser = ctx.sessionAttribute("user");
-            if (currentUser == null) {
-                ctx.status(401).json(Map.of("error", "Not authenticated"));
+            User user = ctx.sessionAttribute("user");
+            if (user == null) {
+                error(ctx, 401, "Войдите в аккаунт");
                 return;
             }
-
             try {
                 int chatId = Integer.parseInt(ctx.pathParam("chatId"));
-                List<Message> messages = DatabaseService.getChatMessages(chatId);
-                ctx.json(messages);
+                if (!DatabaseService.isChatMember(chatId, user.getId())) {
+                    error(ctx, 403, "Нет доступа к чату");
+                    return;
+                }
+                ctx.json(DatabaseService.getChatMessages(chatId, user.getId()));
             } catch (NumberFormatException e) {
-                ctx.status(400).json(Map.of("error", "Invalid chat ID"));
+                error(ctx, 400, "Неверный идентификатор чата");
             }
         });
 
-        // Создание приватного чата
         app.post("/api/chats/private", ctx -> {
             User currentUser = ctx.sessionAttribute("user");
             if (currentUser == null) {
@@ -190,7 +70,6 @@ public class MessageController {
             }
         });
 
-        // Получение всех чатов пользователя
         app.get("/api/chats", ctx -> {
             User currentUser = ctx.sessionAttribute("user");
             if (currentUser == null) {
@@ -202,7 +81,6 @@ public class MessageController {
             ctx.json(chats);
         });
 
-        // Загрузка аватарки
         app.post("/api/profile/upload-avatar", ctx -> {
             User currentUser = ctx.sessionAttribute("user");
             if (currentUser == null) {
@@ -216,14 +94,12 @@ public class MessageController {
                 return;
             }
 
-            // Проверяем тип файла
             String contentType = file.contentType();
             if (!isValidImageType(contentType)) {
                 ctx.json(Map.of("success", false, "message", "Допустимы только JPG, JPEG и PNG файлы"));
                 return;
             }
 
-            // Проверяем размер файла
             if (file.size() > 5 * 1024 * 1024) {
                 ctx.json(Map.of("success", false, "message", "Файл слишком большой (макс. 5MB)"));
                 return;
@@ -239,40 +115,16 @@ public class MessageController {
             }
         });
 
-        // Получение файла (ОБЩИЙ)
         app.get("/api/files/{filename}", ctx -> {
             String filename = ctx.pathParam("filename");
+            if (!filename.matches("[a-zA-Z0-9_-]+[.][a-zA-Z0-9]+")) {
+                ctx.status(404);
+                return;
+            }
+            ctx.header("X-Content-Type-Options", "nosniff");
             DatabaseService.serveFile(ctx, filename);
         });
 
-        // Получение файлов чата (ОТДЕЛЬНЫЙ ЭНДПОИНТ)
-        app.get("/api/files/chat_files/{filename}", ctx -> {
-            String filename = ctx.pathParam("filename");
-            try {
-                java.nio.file.Path filePath = Paths.get("uploads/chat_files/" + filename);
-                if (Files.exists(filePath)) {
-                    byte[] fileBytes = Files.readAllBytes(filePath);
-
-                    // Определяем Content-Type
-                    String contentType = Files.probeContentType(filePath);
-                    if (contentType == null) {
-                        // Определяем по расширению
-                        String extension = getFileExtension(filename).toLowerCase();
-                        contentType = getContentTypeByExtension(extension);
-                    }
-
-                    ctx.contentType(contentType);
-                    ctx.result(fileBytes);
-                } else {
-                    ctx.status(404).result("File not found");
-                }
-            } catch (Exception e) {
-                System.err.println("❌ Ошибка отдачи файла: " + e.getMessage());
-                ctx.status(500).result("Error serving file");
-            }
-        });
-
-        // Обновление статуса онлайн
         app.post("/api/user/ping", ctx -> {
             User currentUser = ctx.sessionAttribute("user");
             if (currentUser != null) {
@@ -281,7 +133,6 @@ public class MessageController {
             ctx.json(Map.of("success", true));
         });
 
-        // Выход
         app.post("/api/user/logout", ctx -> {
             User currentUser = ctx.sessionAttribute("user");
             if (currentUser != null) {
@@ -290,7 +141,6 @@ public class MessageController {
             ctx.json(Map.of("success", true));
         });
 
-        // Удаление сообщения
         app.delete("/api/messages/{messageId}", ctx -> {
             User currentUser = ctx.sessionAttribute("user");
             if (currentUser == null) {
@@ -300,14 +150,13 @@ public class MessageController {
 
             try {
                 int messageId = Integer.parseInt(ctx.pathParam("messageId"));
-                boolean success = DatabaseService.deleteMessage(messageId);
+                boolean success = DatabaseService.deleteMessage(messageId, currentUser.getId());
                 ctx.json(Map.of("success", success));
             } catch (NumberFormatException e) {
                 ctx.status(400).json(Map.of("success", false, "message", "Invalid message ID"));
             }
         });
 
-        // Создание жалобы на сообщение
         app.post("/api/reports", ctx -> {
             User currentUser = ctx.sessionAttribute("user");
             if (currentUser == null) {
@@ -318,7 +167,7 @@ public class MessageController {
             String messageIdParam = ctx.formParam("messageId");
             String reason = ctx.formParam("reason");
 
-            if (messageIdParam == null || reason == null || reason.trim().isEmpty()) {
+            if (messageIdParam == null || reason == null || reason.isBlank() || reason.length() > 500) {
                 ctx.json(Map.of("success", false, "message", "Неверные параметры"));
                 return;
             }
@@ -333,116 +182,15 @@ public class MessageController {
             }
         });
 
-        app.post("/api/messages/upload-file", ctx -> {
-            User currentUser = ctx.sessionAttribute("user");
-            if (currentUser == null) {
-                ctx.status(401).json(Map.of("success", false, "message", "Not authenticated"));
+        app.get("/api/chats/groups", ctx -> {
+            User user = ctx.sessionAttribute("user");
+            if (user == null) {
+                ctx.status(401);
                 return;
             }
-
-            if (!currentUser.canSendMessages()) {
-                ctx.json(Map.of("success", false, "message", "Вы заблокированы и не можете отправлять сообщения"));
-                return;
-            }
-
-            String chatIdParam = ctx.formParam("chatId");
-            String content = ctx.formParam("content");
-            UploadedFile file = ctx.uploadedFile("file");
-
-            System.out.println("📤 Запрос отправки сообщения. ChatId: " + chatIdParam +
-                    ", content: " + content + ", hasFile: " + (file != null));
-
-            if (chatIdParam == null || (content == null && file == null)) {
-                ctx.json(Map.of("success", false, "message", "Неверные параметры"));
-                return;
-            }
-
-            try {
-                int chatId = Integer.parseInt(chatIdParam);
-
-                // ЕСЛИ ЕСТЬ ФАЙЛ
-                if (file != null) {
-                    System.out.println("📎 Отправка файла: " + file.filename() + ", size: " + file.size());
-
-                    // Проверяем размер файла (максимум 10MB)
-                    if (file.size() > 10 * 1024 * 1024) {
-                        ctx.json(Map.of("success", false, "message", "Файл слишком большой (макс. 10MB)"));
-                        return;
-                    }
-
-                    // Получаем оригинальное имя и расширение
-                    String originalFilename = file.filename();
-                    if (originalFilename == null || originalFilename.isEmpty()) {
-                        ctx.json(Map.of("success", false, "message", "Имя файла не указано"));
-                        return;
-                    }
-
-                    String fileExtension = getFileExtension(originalFilename);
-
-                    // Создаем уникальное имя для хранения
-                    String storedFilename = "chat_" + chatId + "_" + currentUser.getId() +
-                            "_" + System.currentTimeMillis() + fileExtension;
-
-                    // Создаем директорию, если не существует
-                    String uploadDir = "uploads/chat_files/";
-                    Files.createDirectories(Paths.get(uploadDir));
-
-                    // Сохраняем файл на диск
-                    java.nio.file.Path filePath = Paths.get(uploadDir + storedFilename);
-                    Files.copy(file.content(), filePath, StandardCopyOption.REPLACE_EXISTING);
-
-                    // Определяем тип файла
-                    String fileType = determineFileType(fileExtension);
-                    String fileUrl = "/api/files/chat_files/" + storedFilename;
-
-                    System.out.println("💾 Файл сохранен: " + filePath + ", URL: " + fileUrl);
-
-                    // ВАЖНО: Сохраняем в БД через метод ДЛЯ ФАЙЛОВ
-                    boolean success = DatabaseService.sendMessageWithFile(
-                            chatId,
-                            currentUser.getId(),
-                            content != null ? content.trim() : "",
-                            originalFilename,
-                            fileType,
-                            fileUrl,
-                            file.size()
-                    );
-
-                    if (success) {
-                        System.out.println("✅ Файл успешно сохранен в БД");
-                        ctx.json(Map.of(
-                                "success", true,
-                                "message", "Файл отправлен",
-                                "fileUrl", fileUrl
-                        ));
-                    } else {
-                        // Откатываем: удаляем файл с диска
-                        Files.deleteIfExists(filePath);
-                        System.out.println("❌ Ошибка сохранения файла в БД");
-                        ctx.json(Map.of("success", false, "message", "Ошибка сохранения в БД"));
-                    }
-                } else {
-                    // ЕСЛИ ФАЙЛА НЕТ - отправляем обычное сообщение
-                    System.out.println("💬 Отправка текстового сообщения");
-                    boolean success = DatabaseService.sendMessage(
-                            chatId,
-                            currentUser.getId(),
-                            content != null ? content.trim() : ""
-                    );
-                    ctx.json(Map.of("success", success, "message",
-                            success ? "Сообщение отправлено" : "Ошибка отправки"));
-                }
-            } catch (NumberFormatException e) {
-                System.err.println("❌ Неверный ID чата: " + chatIdParam);
-                ctx.json(Map.of("success", false, "message", "Неверный ID чата"));
-            } catch (Exception e) {
-                System.err.println("❌ Ошибка отправки файла: " + e.getMessage());
-                e.printStackTrace();
-                ctx.json(Map.of("success", false, "message", "Ошибка сервера: " + e.getMessage()));
-            }
+            ctx.json(DatabaseService.getGroups(user.getId()));
         });
 
-        // В MessageController.setupRoutes() добавьте:
         app.post("/api/chats/group", ctx -> {
             User currentUser = ctx.sessionAttribute("user");
             if (currentUser == null) {
@@ -473,70 +221,10 @@ public class MessageController {
                     ctx.json(Map.of("success", false, "message", "Ошибка создания группы"));
                 }
             } catch (Exception e) {
-                System.err.println("❌ Ошибка создания группы: " + e.getMessage());
+                System.err.println("Ошибка создания группы: " + e.getMessage());
                 ctx.json(Map.of("success", false, "message", "Ошибка сервера"));
             }
         });
-    }
-
-    // Вспомогательные методы
-    private static String getFileExtension(String filename) {
-        if (filename == null || filename.isEmpty()) {
-            return "";
-        }
-        int lastDot = filename.lastIndexOf(".");
-        return lastDot > 0 ? filename.substring(lastDot) : "";
-    }
-
-    private static String determineFileType(String extension) {
-        extension = extension.toLowerCase();
-        if (extension.matches("(\\.jpg|\\.jpeg|\\.png|\\.gif|\\.bmp|\\.webp)$")) {
-            return "image";
-        } else if (extension.matches("(\\.mp4|\\.avi|\\.mov|\\.wmv|\\.flv|\\.mkv)$")) {
-            return "video";
-        } else if (extension.matches("(\\.mp3|\\.wav|\\.ogg|\\.flac|\\.aac)$")) {
-            return "audio";
-        } else if (extension.matches("\\.pdf$")) {
-            return "pdf";
-        } else if (extension.matches("(\\.doc|\\.docx)$")) {
-            return "word";
-        } else if (extension.matches("(\\.xls|\\.xlsx)$")) {
-            return "excel";
-        } else if (extension.matches("(\\.zip|\\.rar|\\.7z|\\.tar|\\.gz)$")) {
-            return "archive";
-        } else if (extension.matches("(\\.txt|\\.rtf|\\.md)$")) {
-            return "text";
-        } else {
-            return "document";
-        }
-    }
-
-    private static String getContentTypeByExtension(String extension) {
-        switch (extension) {
-            case ".jpg":
-            case ".jpeg":
-                return "image/jpeg";
-            case ".png":
-                return "image/png";
-            case ".gif":
-                return "image/gif";
-            case ".pdf":
-                return "application/pdf";
-            case ".zip":
-                return "application/zip";
-            case ".mp3":
-                return "audio/mpeg";
-            case ".mp4":
-                return "video/mp4";
-            case ".txt":
-                return "text/plain";
-            case ".doc":
-                return "application/msword";
-            case ".docx":
-                return "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
-            default:
-                return "application/octet-stream";
-        }
     }
 
     private static boolean isValidImageType(String contentType) {
@@ -546,5 +234,212 @@ public class MessageController {
                         contentType.equals("image/png") ||
                         contentType.equals("image/gif")
         );
+    }
+    private static void error(Context ctx, int status, String message) {
+        ctx.status(status).json(Map.of("success", false, "message", message));
+    }
+
+    private static User sender(Context ctx) {
+        User session = ctx.sessionAttribute("user");
+        User user = session == null ? null : DatabaseService.getUserById(session.getId());
+        if (user == null) {
+            error(ctx, 401, "Войдите в аккаунт");
+            return null;
+        }
+        if (!user.canSendMessages()) {
+            error(ctx, 403, "Отправка сообщений заблокирована");
+            return null;
+        }
+        return user;
+    }
+
+    private static void changeMessage(Context ctx, boolean reaction) {
+        User user = sender(ctx);
+        if (user == null) return;
+        String field = reaction ? "emoji" : "content";
+        try {
+            int id = Integer.parseInt(ctx.pathParam("messageId"));
+            String mime = Objects.toString(ctx.req().getContentType(), "");
+            String value = mime.startsWith("application/json")
+                    ? Objects.toString(ctx.bodyAsClass(Map.class).get(field), null)
+                    : ctx.formParam(field);
+            if (value == null || (reaction && !REACTIONS.contains(value))) {
+                error(ctx, 400, "Неверные параметры сообщения");
+                return;
+            }
+            boolean updated = reaction
+                    ? DatabaseService.toggleReaction(id, user.getId(), value)
+                    : DatabaseService.editMessage(id, user.getId(), value.strip());
+            if (!updated) {
+                error(ctx, 403, "Сообщение недоступно для изменения");
+                return;
+            }
+            ctx.json(Map.of("success", true, "message", reaction ? "Реакция обновлена" : "Сообщение изменено"));
+        } catch (NumberFormatException e) {
+            error(ctx, 400, "Неверный идентификатор сообщения");
+        } catch (SQLException e) {
+            error(ctx, 500, "Не удалось изменить сообщение");
+        }
+    }
+
+    private static void send(Context ctx) {
+        User user = sender(ctx);
+        if (user == null) return;
+        Path stored = null;
+        boolean saved = false;
+        try {
+            int chat = Integer.parseInt(ctx.formParam("chatId"));
+            if (!DatabaseService.isChatMember(chat, user.getId())) {
+                error(ctx, 403, "Нет доступа к чату");
+                return;
+            }
+            String ref = ctx.formParam("replyToId");
+            Integer replyTo = ref == null || ref.isBlank() ? null : Integer.valueOf(ref);
+            String text = Objects.toString(ctx.formParam("content"), "").strip();
+            boolean voice = Boolean.parseBoolean(ctx.formParam("voice"));
+            String mime = Objects.toString(ctx.req().getContentType(), "");
+            UploadedFile file = mime.startsWith("multipart/") ? ctx.uploadedFile("file") : null;
+            String sticker = ctx.formParam("sticker");
+            if (sticker == null && file == null && (text.isEmpty() || voice)) {
+                error(ctx, 400, "Введите сообщение или выберите файл");
+                return;
+            }
+
+            DatabaseService.Attachment attachment = null;
+            if (sticker != null) {
+                // Для стикера допустим только путь из каталога приложения.
+                if (file != null || voice || !sticker.matches("/stickers/[a-z0-9_-]{1,48}/[0-9]{2,4}[.]png")
+                        || MessageController.class.getResource("/public" + sticker) == null) {
+                    error(ctx, 400, "Недоступный стикер");
+                    return;
+                }
+                attachment = new DatabaseService.Attachment("Стикер", "sticker", sticker, 0);
+            } else if (file != null) {
+                long size = file.size();
+                if (size > MAX_BYTES || size == 0) {
+                    error(ctx, size > MAX_BYTES ? 413 : 400, size > MAX_BYTES ? "Максимальный размер файла — 10 МБ" : "Файл пуст");
+                    return;
+                }
+                String name = file.filename().replace('\\', '/');
+                name = name.substring(name.lastIndexOf('/') + 1).replaceAll("\\p{Cntrl}", "").strip();
+                if (name.isEmpty()) name = "file";
+                String ext = DatabaseService.getFileExtension(name).toLowerCase(Locale.ROOT);
+                if (!ext.matches("[.][a-z0-9]{1,12}")) ext = ".bin";
+                if (voice && !Set.of(".ogg", ".webm", ".mp4", ".m4a").contains(ext)) {
+                    error(ctx, 400, "Неизвестный формат голосового сообщения");
+                    return;
+                }
+                String type = voice ? "voice" : switch (ext) {
+                    case ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".avif" -> "image";
+                    case ".mp3", ".ogg", ".m4a", ".wav", ".aac", ".flac" -> "audio";
+                    case ".mp4", ".mov", ".webm", ".m4v" -> "video";
+                    default -> "file";
+                };
+                String filename = UUID.randomUUID() + ext;
+                Files.createDirectories(UPLOADS);
+                stored = UPLOADS.resolve(filename);
+                try (InputStream content = file.content()) {
+                    Files.copy(content, stored);
+                }
+                attachment = new DatabaseService.Attachment(name, type, FILE_URL + filename, size);
+            }
+            int messageId = DatabaseService.sendMessage(chat, user.getId(), text, replyTo, attachment);
+            saved = messageId > 0;
+            if (!saved) {
+                error(ctx, 409, "Чат или исходное сообщение недоступны");
+                return;
+            }
+            Map<String, Object> response = new HashMap<>();
+            response.put("success", true);
+            response.put("message", "Сообщение отправлено");
+            response.put("messageId", messageId);
+            if (attachment != null) response.put("fileUrl", attachment.url());
+            ctx.json(response);
+        } catch (NumberFormatException e) {
+            error(ctx, 400, "Проверьте номер чата и исходного сообщения");
+        } catch (IOException | SQLException e) {
+            error(ctx, 500, "Не удалось сохранить сообщение");
+        } finally {
+            if (!saved && stored != null) {
+                try {
+                    Files.deleteIfExists(stored);
+                } catch (IOException e) {
+                    System.err.println("Не удалось удалить несохранённое вложение");
+                }
+            }
+        }
+    }
+
+    private static String mediaType(String filename, boolean voice) {
+        return switch (DatabaseService.getFileExtension(filename).toLowerCase(Locale.ROOT)) {
+            case ".jpg", ".jpeg" -> "image/jpeg";
+            case ".png" -> "image/png";
+            case ".gif" -> "image/gif";
+            case ".webp" -> "image/webp";
+            case ".bmp" -> "image/bmp";
+            case ".avif" -> "image/avif";
+            case ".webm" -> voice ? "audio/webm" : "video/webm";
+            case ".mp4" -> voice ? "audio/mp4" : "video/mp4";
+            case ".m4v" -> "video/mp4";
+            case ".mov" -> "video/quicktime";
+            case ".m4a" -> "audio/mp4";
+            case ".mp3" -> "audio/mpeg";
+            case ".ogg" -> "audio/ogg";
+            case ".wav" -> "audio/wav";
+            case ".aac" -> "audio/aac";
+            case ".flac" -> "audio/flac";
+            default -> "application/octet-stream";
+        };
+    }
+
+    private static void download(Context ctx) throws SQLException, IOException {
+        User user = ctx.sessionAttribute("user");
+        if (user == null) {
+            ctx.status(401);
+            return;
+        }
+        String filename = ctx.pathParam("filename");
+        if (!filename.matches("[a-zA-Z0-9_-]+(?:[.][a-zA-Z0-9]+)?")) {
+            ctx.status(404);
+            return;
+        }
+        DatabaseService.Attachment file = DatabaseService.getAttachment(FILE_URL + filename, user.getId());
+        Path path = UPLOADS.resolve(filename);
+        if (file == null || !Files.isRegularFile(path)) {
+            ctx.status(404);
+            return;
+        }
+
+        String mime = mediaType(filename, "voice".equals(file.type()));
+        String disposition = mime.startsWith("application/") ? "attachment" : "inline";
+        String displayName = URLEncoder.encode(file.name(), StandardCharsets.UTF_8).replace("+", "%20");
+        ctx.header("Content-Disposition", disposition + "; filename*=UTF-8''" + displayName);
+        ctx.header("X-Content-Type-Options", "nosniff");
+        ctx.header("Cache-Control", "private, no-store");
+        ctx.contentType(mime);
+
+        // Safari запрашивает первые байты перед началом воспроизведения.
+        long length = Files.size(path);
+        ctx.header("Accept-Ranges", "bytes");
+        String range = ctx.header("Range");
+        if (range == null || !range.matches("bytes=[0-9]{1,18}-[0-9]{0,18}")) {
+            ctx.header("Content-Length", Long.toString(length));
+            ctx.result(Files.newInputStream(path));
+            return;
+        }
+        String[] parts = range.substring(6).split("-", 2);
+        long from = Long.parseLong(parts[0]);
+        long to = parts[1].isEmpty() ? length - 1 : Math.min(Long.parseLong(parts[1]), length - 1);
+        if (from > to) {
+            ctx.header("Content-Range", "bytes */" + length);
+            ctx.status(416);
+            return;
+        }
+        ctx.header("Content-Range", "bytes " + from + "-" + to + "/" + length);
+        ctx.status(206);
+        try (InputStream stream = Files.newInputStream(path)) {
+            stream.skipNBytes(from);
+            ctx.result(stream.readNBytes(Math.toIntExact(to - from + 1)));
+        }
     }
 }
