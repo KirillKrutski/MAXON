@@ -9,7 +9,8 @@
     border: 0;
     border-radius: 20px;
     box-shadow: 0 22px 65px #18264b40;
-    color: #222c43;
+    background: var(--surface);
+    color: var(--ink);
     width: min(420px, 94vw);
     max-height: 90vh;
     overflow: auto;
@@ -39,8 +40,8 @@
 .profile-dialog button:disabled { opacity: .6; cursor: wait; }
 .profile-dialog :focus-visible { outline: 3px solid #939ff3; outline-offset: 2px; }
 .profile-dialog .profile-close {
-    color: #47516b;
-    background: #f0f3f9;
+    color: var(--muted);
+    background: var(--hover);
     border-radius: 50%;
     width: 32px;
     height: 32px;
@@ -55,14 +56,14 @@
     flex-shrink: 0;
     border-radius: 50%;
     object-fit: cover;
-    background: #e8edfb;
+    background: var(--tint);
 }
 .profile-portrait.is-premium { outline: 3px solid #e8b64c; outline-offset: 3px; }
 .profile-login, .profile-presence, .profile-note, .profile-facts dt {
     font-size: .85rem;
-    color: #58677f;
+    color: var(--muted);
 }
-.profile-presence.is-online, .profile-notice { color: #177757; }
+.profile-presence.is-online, .profile-notice { color: var(--ok-fg); }
 .profile-star {
     width: fit-content;
     border-radius: 20px;
@@ -73,19 +74,19 @@
     background: #fff1bd;
     color: #764300;
 }
-.profile-facts { margin-top: 20px; border-top: 1px solid #e3e7ed; }
+.profile-facts { margin-top: 20px; border-top: 1px solid var(--line); }
 .profile-facts dt { margin-top: 14px; }
 .profile-facts dd { white-space: pre-wrap; }
 .profile-buttons { margin-top: 20px; flex-wrap: wrap; }
 .profile-buttons button { flex: 1 1 auto; }
 .profile-primary { background: #4b5ac6; color: white; }
-.profile-secondary { background: #eef0fd; color: #394792; }
+.profile-secondary { background: var(--tint); color: var(--accent); }
 .profile-editor label { display: block; font-size: .9rem; font-weight: 600; }
 .profile-editor :is(input,textarea) {
     display: block;
     padding: 9px 10px;
     border-radius: 8px;
-    border: 1px solid #c9d1df;
+    border: 1px solid var(--line);
     font-family: inherit;
     font-size: 1rem;
     line-height: 1.4;
@@ -105,4 +106,4 @@
 .profile-offer span { font-size: .8rem; font-weight: 700; color: #ffe599; }
 .profile-offer h3 { margin: 12px 0 8px; }
 .profile-notice { margin-top: 12px; font-size: .88rem; }
-.profile-notice.is-error { color: #b52a31; }
+.profile-notice.is-error { color: var(--err-fg); }

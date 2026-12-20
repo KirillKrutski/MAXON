@@ -8,11 +8,13 @@ import java.util.Map;
 public final class DialogController {
     private record Dialog(int id, @JsonProperty("isGroup") boolean isGroup, int count, int userId, String name, String username,
                           String avatar, boolean online, String lastSeen, boolean pinned, int unread,
-                          int lastId, String time, String preview, String author, boolean mine) {}
+                          int lastId, String time, String preview, String author, boolean mine,
+                          boolean premium) {}
 
     private static final String LIST = """
             SELECT c.id, c.name, c.is_group, p.pinned AND me.premium_demo AS pinned,
                    u.id AS other_id, u.username, u.display_name, u.profile_image, u.last_seen,
+                   coalesce(u.premium_demo, false) AS other_premium,
                    u.is_online AND u.last_seen > now()-interval '90 seconds' AS online,
                    (SELECT count(*) FROM chat_participants x WHERE x.chat_id=c.id) AS members,
                    (SELECT count(*) FROM messages r WHERE r.chat_id=c.id AND NOT r.is_deleted
@@ -69,7 +71,8 @@ public final class DialogController {
                             rs.getBoolean("online"), seen == null ? null : seen.toInstant().toString(),
                             rs.getBoolean("pinned"), rs.getInt("unread"), mid,
                             rs.getTimestamp("activity").toInstant().toString(), preview,
-                            rs.getString("author"), sender == me.getId()));
+                            rs.getString("author"), sender == me.getId(),
+                            !group && rs.getBoolean("other_premium")));
                     }
                 }
             }

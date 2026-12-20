@@ -46,3 +46,6 @@ yandex-mail.conf
 *.swo
 *.swx
 *.log
+
+run.ps1
+run.bat

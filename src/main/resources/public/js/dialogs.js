@@ -86,6 +86,7 @@ function avatar(item) {
     }
     if (item.isGroup) node.append(icon('group'));
     else if (item.online || item.isOnline) node.classList.add('online');
+    if (item.premium && !item.isGroup) node.classList.add('is-premium');
     return node;
 }
 

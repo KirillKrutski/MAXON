@@ -18,13 +18,13 @@
     border-radius: 50%;
     cursor: pointer;
     background: transparent;
-    color: #53617b;
+    color: var(--muted);
 }
 #mediaTools .media-icon:not(:disabled):hover,
 #mediaTools .media-icon[aria-expanded=true],
 #mediaPreview .media-icon:hover {
-    background: #e9edff;
-    color: #4155b7;
+    background: var(--tint);
+    color: var(--accent);
 }
 #mediaTools button:disabled,
 #mediaPreview button:disabled { opacity: .44; cursor: default; }
@@ -35,17 +35,17 @@
 #mediaPreview:empty { display: none; }
 #activeChat.media-dragging .message-input {
     box-shadow: inset 0 0 0 2px #5266cd;
-    background: #edf1ff;
+    background: var(--tint);
 }
 #mediaPreview {
     display: flex;
     align-items: center;
     gap: 12px;
     padding: 10px 16px;
-    background: #f0f3ff;
-    color: #324367;
+    background: var(--tint);
+    color: var(--ink);
     font-size: .9rem;
-    border-top: 1px solid #dfe5fb;
+    border-top: 1px solid var(--line);
 }
 #mediaPreview .media-icon { margin-left: auto; }
 #mediaPreview img {
@@ -68,14 +68,14 @@
     white-space: nowrap;
     text-overflow: ellipsis;
 }
-.media-size { color: #566580; font-size: .8rem; }
-.media-error { color: #9c2c3c; }
+.media-size { color: var(--muted); font-size: .8rem; }
+.media-error { color: var(--err-fg); }
 .media-timer { font-variant-numeric: tabular-nums; }
 .media-recording {
     display: flex;
     align-items: center;
     gap: 8px;
-    color: #ac2939;
+    color: var(--err-fg);
     font-weight: 600;
 }
 .media-recording::before {
@@ -87,14 +87,14 @@
 }
 #mediaPreview .media-finish {
     padding: 7px 12px;
-    border: 1px solid #f5c2c6;
+    border: 1px solid var(--line);
     border-radius: 8px;
-    background: #fff;
-    color: #a32838;
+    background: var(--surface);
+    color: var(--err-fg);
     font-weight: 600;
     cursor: pointer;
 }
-#mediaPreview .media-finish:hover { background: #ffeced; }
+#mediaPreview .media-finish:hover { background: var(--err-bg); }
 
 #stickerPanel {
     position: absolute;
@@ -104,7 +104,7 @@
     width: min(348px, calc(100% - 30px));
     border-radius: 18px;
     border: 1px solid var(--line);
-    background: white;
+    background: var(--surface);
     padding: 10px;
     box-shadow: var(--shadow);
 }
