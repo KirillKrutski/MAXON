@@ -69,4 +69,6 @@
 
 ## Найденные дефекты
 
-_Заполнить после прогона. Формат: `TC-UI-NN: описание, ссылка на Issue`._
+- TC-UI-04: Нет встроенных картинок для Premium пользователей, [Issue](https://github.com/KirillKrutski/MAXON/issues/11#issue-7198934400)
+- TC-UI-13, 24, 25, 26: меню чата уходит под сообщения и не нажимается, [Issue](https://github.com/KirillKrutski/MAXON/issues/12#issue-7199119646)
+- TC-UI-31: У администратора некорректно отображается текст при вклад тема, смена фона, [Issue](https://github.com/KirillKrutski/MAXON/issues/13#issue-7199258140)
