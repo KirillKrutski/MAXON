@@ -12,4 +12,5 @@
 
 ## Найденные дефекты
 
-_Заполнить после прогона. Формат: `TC-CHAT-XX: описание, ссылка на Issue`._
+- TC-CHAT-06: не добавляется участник в группу, [Issue](https://github.com/KirillKrutski/MAXON/issues/4#issue-7170897509)
+- TC-CHAT-07: участник не удаляется из группы, [Issue](https://github.com/KirillKrutski/MAXON/issues/5#issue-7170938636)
