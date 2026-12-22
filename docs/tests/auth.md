@@ -18,4 +18,4 @@
 
 ## Найденные дефекты
 
-- TC-CHAT-12: нет ограничения попыток входа с неправильным паролем, [Issue](https://github.com/KirillKrutski/MAXON/issues/4#issue-7170897509)
+- TC-CHAT-12: нет ограничения попыток входа с неправильным паролем, [Issue](https://github.com/KirillKrutski/MAXON/issues/6#issue-7190627990)
