@@ -96,7 +96,7 @@ small.status-online { color:var(--ok-fg); }
 .primary .ico { width:18px; height:18px; }
 .secondary,.btn-secondary,.reject-btn { background:var(--hover); color:var(--ink); }
 .primary:hover,.btn-primary:hover,#sendMessageBtn:hover,#premiumButton:hover { filter:brightness(.95); }
-.chat-header { padding:13px 22px; gap:6px; background:var(--panel); border-bottom:1px solid var(--line); }
+.chat-header { padding:13px 22px; gap:6px; background:var(--panel); border-bottom:1px solid var(--line); position:relative; z-index:20; }
 .chat-info { gap:12px; }
 #backToList { display:none; }
 #findBar { border-bottom:1px solid var(--line); background:var(--panel); padding:5px 16px; gap:2px; }

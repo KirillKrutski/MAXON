@@ -59,6 +59,8 @@ html.has-bg body::before {
 .theme-bgs button[aria-pressed=true] { border-color:var(--accent); }
 .theme-bgs span { position:absolute; left:0; right:0; bottom:0; padding:3px 4px; background:#0000008c; color:#fff; font-size:11px; }
 .theme-close { margin-top:18px; width:100%; height:40px; border:0; border-radius:12px; background:var(--accent); color:#fff; font-weight:600; }
+.theme-panel button { justify-content:center; }
+.theme-fab { display:inline-flex; align-items:center; justify-content:center; padding:0; }
 
 /* При выбранной картине панели становятся полупрозрачными */
 html.has-bg { --panel:color-mix(in srgb,var(--surface) 78%,transparent); }
