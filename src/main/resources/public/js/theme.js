@@ -6,9 +6,10 @@
     { id: 'dusk', name: 'Закат', css: 'linear-gradient(135deg,#f6d365,#fda085 55%,#8e6bbf)' },
     { id: 'forest', name: 'Лес', css: 'linear-gradient(160deg,#0f5132,#3a8f5c 55%,#bfe3a5)' },
     { id: 'sea', name: 'Море', css: 'linear-gradient(160deg,#0a2a5e,#1676bf 55%,#8fd3f4)' },
-    { id: 'art1', name: 'Картина 1', file: '/images/bg/art1.jpg' },
-    { id: 'art2', name: 'Картина 2', file: '/images/bg/art2.jpg' },
-    { id: 'art3', name: 'Картина 3', file: '/images/bg/art3.jpg' }
+    { id: 'hunters', name: 'Охотники на снегу', premium: true, file: '/images/The_Hunters_in_the_Snow.jpg' },
+    { id: 'miami', name: 'Майами', premium: true, file: '/images/miami_beach.jpg' },
+    { id: 'pink', name: 'Розовый лес', premium: true, file: '/images/pink_forest.jpg' },
+    { id: 'sopranos', name: 'Сопрано', premium: true, file: '/images/sopranos.jpg' }
   ];
   var MAX_SOURCE = 15 * 1024 * 1024; // исходный файл до 15 МБ
 
@@ -42,7 +43,8 @@
   // Показываем сохранённый выбор с учётом Premium
   function refresh() {
     var id = get('fluppy-bg') || 'none';
-    if (id === 'custom' && hasPremiumUi() && verified && !isPremium()) id = 'none';
+    var needsPremium = id === 'custom' || BACKGROUNDS.some(function (b) { return b.id === id && b.premium; });
+    if (needsPremium && hasPremiumUi() && verified && !isPremium()) id = 'none';
     paint(id);
   }
   function chooseBg(id) { set('fluppy-bg', id); refresh(); }
@@ -96,6 +98,7 @@
     panel.appendChild(el('h4', null, 'Фон'));
     var grid = el('div', 'theme-bgs'), gb = {};
     BACKGROUNDS.forEach(function (bg) {
+      if (bg.premium && !hasPremiumUi()) return;
       var b = el('button'); b.type = 'button'; gb[bg.id] = b;
       if (bg.css) b.style.backgroundImage = bg.css;
       if (bg.file) {
@@ -105,7 +108,10 @@
         probe.src = bg.file;
       }
       if (bg.id === 'none') b.textContent = bg.name; else b.appendChild(el('span', null, bg.name));
-      b.onclick = function () { chooseBg(bg.id); sync(); };
+            b.onclick = function () {
+        if (bg.premium && !isPremium()) { shut(); if (typeof window.openPremium === 'function') window.openPremium(); return; }
+        chooseBg(bg.id); sync();
+      };
       grid.appendChild(b);
     });
 
@@ -159,7 +165,16 @@
       var fit = get('fluppy-bg-fit') === 'contain' ? 'contain' : 'cover';
       for (var f in fb) fb[f].setAttribute('aria-pressed', String(fit === f));
       var cur = get('fluppy-bg') || 'none';
-      for (var j in gb) gb[j].setAttribute('aria-pressed', String(cur === j));
+            BACKGROUNDS.forEach(function (bg) {
+        var b = gb[bg.id];
+        if (!b) return;
+        var locked = !!bg.premium && !isPremium();
+        if (bg.premium) {
+          b.classList.toggle('locked', locked);
+          b.querySelector('span').textContent = (locked ? '🔒 ' : '') + bg.name;
+        }
+        b.setAttribute('aria-pressed', String(cur === bg.id && !locked));
+      });
       if (customBtn) {
         var data = get('fluppy-bg-custom'), prem = isPremium();
         customBtn.className = ''; customBtn.textContent = '';
