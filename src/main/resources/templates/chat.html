@@ -6,7 +6,7 @@
     <title>Fluppy</title>
     <link rel="stylesheet" href="/css/base.css">
     <script src="/js/theme.js"></script>
-    <link rel="stylesheet" href="/css/profiles.css">
+    <link rel="stylesheet" href="/css/profiles.css?v=2">
     <link rel="stylesheet" href="/css/media.css">
     <link rel="stylesheet" href="/css/conversation.css">
 </head>
@@ -18,7 +18,7 @@
             <nav class="tabs" aria-label="Разделы">
                 <button data-tab="dialogs" aria-pressed="true" onclick="showContactsTab('dialogs')">Диалоги <span id="unreadTotal" class="badge" hidden></span></button>
                 <button data-tab="groups" aria-pressed="false" onclick="showContactsTab('groups')">Группы</button>
-                <button data-tab="contacts" aria-pressed="false" onclick="showContactsTab('contacts')">Контакты <span id="requestTotal" class="badge" hidden></span></button>
+                <button data-tab="contacts" aria-pressed="false" onclick="showContactsTab('contacts')">Друзья <span id="requestTotal" class="badge" hidden></span></button>
             </nav>
         </header>
         <div class="list-scroll">
@@ -109,6 +109,32 @@
     </main>
 </div>
 <div id="toast" role="status" hidden></div>
+<dialog id="groupMembers" class="profile-dialog group-management" aria-labelledby="groupMembersTitle">
+    <header class="profile-bar group-management-header">
+        <h2 id="groupMembersTitle">Группа</h2>
+        <form method="dialog">
+            <button class="profile-close" data-icon="close" aria-label="Закрыть"></button>
+        </form>
+    </header>
+    <div class="group-tabs" role="group" aria-label="Разделы группы">
+        <button type="button" id="groupMembersTab" aria-controls="groupMembersView" aria-pressed="true" autofocus>Участники</button>
+        <button type="button" id="groupInviteOpen" aria-controls="groupInviteView" aria-pressed="false" disabled>Друзья</button>
+    </div>
+    <p id="groupMembersStatus" role="status"></p>
+    <section id="groupMembersView" aria-labelledby="groupMembersTab">
+        <ul id="groupMembersList" class="group-people"></ul>
+    </section>
+    <section id="groupInviteView" aria-labelledby="groupInviteOpen" hidden>
+        <p id="groupInviteNote"></p>
+        <label id="groupFriendSearchField" class="search" hidden>
+            <span data-icon="search" aria-hidden="true"></span>
+            <input id="groupFriendSearch" type="search" aria-label="Поиск друзей" placeholder="Поиск друзей" autocomplete="off">
+        </label>
+        <ul id="groupFriendsList" class="group-people" aria-label="Друзья вне группы"></ul>
+        <p id="groupFriendsEmpty" class="group-people-empty" hidden></p>
+    </section>
+</dialog>
+
 <dialog id="ask"><form method="dialog">
     <h3></h3><input type="text" aria-label="Причина жалобы" maxlength="500" hidden>
     <footer><button value="cancel" class="secondary" formnovalidate>Отмена</button><button value="ok" class="primary"></button></footer>
@@ -151,7 +177,7 @@
         </div>
 
         <div class="form-group">
-            <label>Выберите хотя бы двух участников из контактов</label>
+            <label>Выберите хотя бы двух друзей</label>
             <div id="groupParticipantsList" class="participants-list">
             </div>
         </div>
@@ -200,7 +226,7 @@
         const selectedCount = document.getElementById('selectedCount');
 
         if (!contactsList) {
-            console.error("Контейнер для контактов не найден!");
+            console.error("Список друзей не найден");
             return;
         }
 
@@ -208,7 +234,7 @@
         if (selectedList) selectedList.innerHTML = '';
         if (selectedCount) selectedCount.textContent = '0';
 
-        contactsList.innerHTML = '<div class="loading">Загрузка контактов...</div>';
+        contactsList.innerHTML = '<div class="loading">Загрузка друзей…</div>';
 
         fetch('/api/contacts')
             .then(response => {
@@ -217,7 +243,7 @@
             })
             .then(contacts => {
                 if (contacts.length === 0) {
-                    contactsList.innerHTML = '<div class="no-contacts">У вас нет контактов</div>';
+                    contactsList.innerHTML = '<div class="no-contacts">У вас пока нет друзей</div>';
                     return;
                 }
 
@@ -236,8 +262,8 @@
                 }
             })
             .catch(error => {
-                console.error('Ошибка загрузки контактов:', error);
-                contactsList.innerHTML = '<div class="no-contacts">Ошибка загрузки контактов</div>';
+                console.error('Не удалось загрузить друзей:', error);
+                contactsList.innerHTML = '<div class="no-contacts">Не удалось загрузить друзей</div>';
             });
     }
 
@@ -343,6 +369,7 @@
 <script src="/js/conversation.js"></script>
 <script src="/js/dialogs.js"></script>
 <script src="/js/chat.js"></script>
+<script src="/js/group-members.js?v=2"></script>
 
 </body>
 </html>

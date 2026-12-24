@@ -1,3 +1,4 @@
+import java.time.Instant;
 import java.time.LocalDateTime;
 
 public class User {
@@ -12,7 +13,7 @@ public class User {
     private String email;
     private String profileImage;
     private boolean isOnline;
-    private LocalDateTime lastSeen;
+    private Instant lastSeen;
 
     public User() {
         this.role = "USER";
@@ -104,10 +105,9 @@ public class User {
 
     public boolean getIsOnline() { return isOnline; }
 
-    public void setLastSeen(LocalDateTime lastSeen) { this.lastSeen = lastSeen; }
+    public void setLastSeen(Instant lastSeen) { this.lastSeen = lastSeen; }
 
-    @com.fasterxml.jackson.annotation.JsonFormat(pattern = "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'")
-    public LocalDateTime getLastSeen() { return lastSeen; }
+    public Instant getLastSeen() { return lastSeen; }
 
     public boolean isAdmin() {
         return "ADMIN".equals(role);
@@ -256,7 +256,7 @@ public class User {
         if (isOnline) {
             return "В сети";
         } else if (lastSeen != null) {
-            long minutesAgo = java.time.Duration.between(lastSeen, LocalDateTime.now()).toMinutes();
+            long minutesAgo = java.time.Duration.between(lastSeen, Instant.now()).toMinutes();
             if (minutesAgo < 5) return "Был(а) только что";
             else if (minutesAgo < 60) return "Был(а) " + minutesAgo + " мин назад";
             else return "Был(а) " + (minutesAgo / 60) + " ч назад";

@@ -59,6 +59,7 @@ public class Main {
         ProfileController.setupRoutes(app);
         ChatController.setupRoutes(app);
         DialogController.setupRoutes(app);
+        GroupMembersController.setupRoutes(app);
         MessageController.setupRoutes(app);
         AdminController.setupRoutes(app);
 
@@ -91,6 +92,7 @@ public class Main {
             ctx.render("admin.html", model);
         });
 
+        DatabaseService.initializeLoginAttempts();
         DatabaseService.initializeMessages();
         app.start(host, LocalHttps.PORT);
         LocalHttps.redirectBookmarks(host);

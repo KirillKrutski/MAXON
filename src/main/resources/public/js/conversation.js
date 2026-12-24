@@ -83,7 +83,7 @@ async function removePrivate(friend) {
     if (!chat?.isPrivate) return;
     byId('privateTools').open = false;
     const question = friend
-        ? 'Удалить ' + chat.name + ' из друзей? Вы исчезнете из контактов друг друга. История сохранится.'
+        ? 'Удалить ' + chat.name + ' из друзей? Вы исчезнете из списков друзей друг друга. История сохранится.'
         : 'Удалить историю этого чата только у вас? Собеседник сохранит переписку. Отменить действие нельзя.';
     if (!await askUser(question, 'Удалить')) return;
     try {
@@ -337,6 +337,11 @@ async function loadChatMessages(chatId, forceBottom = false) {
     try {
         const response = await fetch('/api/chats/' + chatId + '/messages', {cache:'no-store'});
         if (response.status === 401) return location.replace('/');
+        if (response.status === 403 && version === historyVersion && currentChat?.id === chatId && currentChat.isGroup) {
+            closeChat();
+            loadDialogs();
+            return;
+        }
         if (!response.ok) throw new Error();
         const messages = await response.json();
         if (version === historyVersion && currentChat?.id === chatId) displayMessages(messages, forceBottom);

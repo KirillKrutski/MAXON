@@ -30,7 +30,24 @@ public class AuthController {
                 return;
             }
 
-            User user = DatabaseService.authenticateUser(username.trim(), password);
+            if (password.isEmpty() || tooLong(password)) {
+                ctx.json(Map.of("success", false, "message", "Введите пароль длиной от 1 до 72 байт"));
+                return;
+            }
+            var result = DatabaseService.login(username.trim(), password);
+            if (result.retrySeconds() > 0) {
+                int minutes = (result.retrySeconds() + 59) / 60;
+                String wait = minutes < 60 ? minutes + " мин." : minutes / 60 + " ч. " + minutes % 60 + " мин.";
+                ctx.header("Retry-After", String.valueOf(result.retrySeconds()));
+                ctx.status(429).json(Map.of("success", false, "message",
+                        "Вход заблокирован на 24 часа. Повторите через " + wait + " Или восстановите пароль по почте."));
+                return;
+            }
+            User user = result.user();
+            if (user != null && user.isCurrentlyBlocked()) {
+                ctx.status(403).json(Map.of("success", false, "message", "Аккаунт заблокирован"));
+                return;
+            }
             if (user != null) {
                 DatabaseService.updateUserOnlineStatus(user.getId(), true);
                 ctx.req().getSession();
@@ -39,7 +56,12 @@ public class AuthController {
                 ctx.sessionAttribute("user", user);
                 ctx.json(Map.of("success", true, "role", user.getRole()));
             } else {
-                ctx.json(Map.of("success", false, "message", "Неверное имя пользователя или пароль"));
+                String message = "Неверное имя пользователя или пароль";
+                int left = DatabaseService.LOGIN_LIMIT - result.failures();
+                if (left <= 3) {
+                    message += ". До блокировки на 24 часа " + (left == 1 ? "осталась 1 попытка" : "осталось " + left + " попытки");
+                }
+                ctx.json(Map.of("success", false, "message", message));
             }
         });
 
@@ -138,8 +160,8 @@ public class AuthController {
                 return;
             }
 
-            User verifiedUser = DatabaseService.authenticateUser(currentUser.getUsername(), currentPassword);
-            if (verifiedUser == null) {
+            User verifiedUser = DatabaseService.verifyCredentials(currentUser.getUsername(), currentPassword);
+            if (verifiedUser == null || verifiedUser.isCurrentlyBlocked()) {
                 ctx.json(Map.of("success", false, "message", "Неверный текущий пароль"));
                 return;
             }

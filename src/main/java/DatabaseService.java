@@ -51,7 +51,66 @@ public class DatabaseService {
         return dataSource.getConnection();
     }
 
-    public static User authenticateUser(String username, String password) {
+    static void initializeLoginAttempts() throws SQLException {
+        try (Connection db = getConnection(); Statement statement = db.createStatement()) {
+            statement.execute("""
+                    ALTER TABLE users ADD COLUMN IF NOT EXISTS login_failures smallint NOT NULL DEFAULT 0,
+                                      ADD COLUMN IF NOT EXISTS last_login_failure timestamptz
+                    """);
+        }
+    }
+
+    static final int LOGIN_LIMIT = 6;
+    record LoginResult(User user, int failures, int retrySeconds) {}
+
+    static LoginResult login(String username, String password) throws SQLException {
+        String sql = """
+                SELECT *, ceil(extract(epoch FROM last_login_failure + interval '24 hours'
+                        - clock_timestamp()))::bigint AS remaining
+                FROM users WHERE username = ? FOR UPDATE
+                """;
+        try (Connection db = getConnection()) {
+            db.setAutoCommit(false);
+            try (PreparedStatement query = db.prepareStatement(sql)) {
+                query.setString(1, username);
+                try (ResultSet row = query.executeQuery()) {
+                    if (!row.next()) {
+                        db.rollback();
+                        return new LoginResult(null, 0, 0);
+                    }
+                    long remaining = row.getLong("remaining");
+                    int failures = remaining > 0 ? row.getInt("login_failures") : 0;
+                    if (failures >= LOGIN_LIMIT) {
+                        db.rollback();
+                        return new LoginResult(null, failures, (int) remaining);
+                    }
+                    boolean valid = bcryptVerifyer.verify(password.toCharArray(), row.getString("password").toCharArray()).verified;
+                    User user = valid ? mapUser(row) : null;
+                    failures = valid ? 0 : failures + 1;
+                    if (!valid || row.getInt("login_failures") != 0) {
+                        String update = """
+                                UPDATE users SET login_failures = ?,
+                                    last_login_failure = CASE WHEN ? THEN NULL ELSE clock_timestamp() END
+                                WHERE id = ?
+                                """;
+                        try (PreparedStatement save = db.prepareStatement(update)) {
+                            save.setInt(1, failures);
+                            save.setBoolean(2, valid);
+                            save.setInt(3, row.getInt("id"));
+                            save.executeUpdate();
+                        }
+                    }
+                    db.commit();
+                    return new LoginResult(user, failures, failures >= LOGIN_LIMIT ? 86400 : 0);
+                }
+            } catch (SQLException | RuntimeException e) {
+                db.rollback();
+                throw e;
+            }
+        }
+    }
+
+    public static User verifyCredentials(String username, String password) {
         String sql = "SELECT * FROM users WHERE username = ?";
         try (Connection conn = getConnection(); PreparedStatement stmt = conn.prepareStatement(sql)) {
             stmt.setString(1, username);
@@ -60,10 +119,7 @@ public class DatabaseService {
             if (rs.next()) {
                 String storedHash = rs.getString("password");
                 if (bcryptVerifyer.verify(password.toCharArray(), storedHash.toCharArray()).verified) {
-                    User user = mapUser(rs);
-
-                    if (user.isCurrentlyBlocked()) return null;
-                    return user;
+                    return mapUser(rs);
                 }
             }
         } catch (SQLException e) {
@@ -509,20 +565,45 @@ public class DatabaseService {
         return null;
     }
 
-    public static boolean createReport(int messageId, int reporterId, String reason) {
-        String sql = """
-                INSERT INTO reports (message_id, reporter_id, reason)
-                SELECT m.id, cp.user_id, ? FROM messages m JOIN chat_participants cp ON cp.chat_id = m.chat_id
-                 WHERE m.id = ? AND cp.user_id = ? AND cp.user_id <> m.sender_id AND NOT m.is_deleted AND m.id > cp.cleared_through
+    enum ReportResult { CREATED, DUPLICATE, UNAVAILABLE }
+
+    static ReportResult createReport(int messageId, int reporterId, String reason) throws SQLException {
+        String lock = """
+                SELECT m.id FROM messages m JOIN chat_participants cp ON cp.chat_id = m.chat_id
+                 WHERE m.id = ? AND cp.user_id = ? AND cp.user_id <> m.sender_id
+                   AND NOT m.is_deleted AND m.id > cp.cleared_through
+                   FOR NO KEY UPDATE OF m
                 """;
-        try (Connection conn = getConnection(); PreparedStatement stmt = conn.prepareStatement(sql)) {
-            stmt.setString(1, reason);
-            stmt.setInt(2, messageId);
-            stmt.setInt(3, reporterId);
-            return stmt.executeUpdate() > 0;
-        } catch (SQLException e) {
-            e.printStackTrace();
-            return false;
+        String insert = """
+                INSERT INTO reports (message_id, reporter_id, reason)
+                SELECT ?, ?, ?
+                 WHERE NOT EXISTS (SELECT 1 FROM reports WHERE message_id = ? AND reporter_id = ?)
+                """;
+        try (Connection conn = getConnection()) {
+            conn.setAutoCommit(false);
+            try (PreparedStatement target = conn.prepareStatement(lock);
+                 PreparedStatement save = conn.prepareStatement(insert)) {
+                target.setInt(1, messageId);
+                target.setInt(2, reporterId);
+                try (ResultSet rs = target.executeQuery()) {
+                    if (!rs.next()) {
+                        conn.rollback();
+                        return ReportResult.UNAVAILABLE;
+                    }
+                }
+                // Новый SQL-запрос увидит жалобу, записанную параллельной транзакцией до снятия блокировки.
+                save.setInt(1, messageId);
+                save.setInt(2, reporterId);
+                save.setString(3, reason);
+                save.setInt(4, messageId);
+                save.setInt(5, reporterId);
+                boolean created = save.executeUpdate() == 1;
+                conn.commit();
+                return created ? ReportResult.CREATED : ReportResult.DUPLICATE;
+            } catch (SQLException e) {
+                conn.rollback();
+                throw e;
+            }
         }
     }
 
@@ -566,7 +647,7 @@ public class DatabaseService {
 
         Timestamp lastSeen = rs.getTimestamp("last_seen");
         if (lastSeen != null) {
-            user.setLastSeen(lastSeen.toLocalDateTime());
+            user.setLastSeen(lastSeen.toInstant());
             // После закрытия вкладки определяем статус по времени последнего запроса.
             user.setOnline(rs.getBoolean("is_online") &&
                     lastSeen.toInstant().isAfter(java.time.Instant.now().minusSeconds(90)));
@@ -614,7 +695,10 @@ public class DatabaseService {
                 message.getSenderId(), rs.getString("content")));
         message.setDeleted(rs.getBoolean("is_deleted"));
         message.setReplyToId(rs.getObject("reply_to_id", Integer.class));
-        message.setEditedAt(rs.getObject("edited_at", java.time.LocalDateTime.class));
+        Timestamp editedAt = rs.getTimestamp("edited_at");
+        if (editedAt != null) {
+            message.setEditedAt(editedAt.toInstant());
+        }
 
         message.setHasFile(rs.getBoolean("has_file"));
         if (message.isHasFile()) {
@@ -626,7 +710,7 @@ public class DatabaseService {
 
         Timestamp createdAt = rs.getTimestamp("created_at");
         if (createdAt != null) {
-            message.setCreatedAt(createdAt.toLocalDateTime());
+            message.setCreatedAt(createdAt.toInstant());
         }
 
         return message;
@@ -832,7 +916,7 @@ public class DatabaseService {
 
     // Смена пароля и блокировка отзывают предыдущие сессии и коды.
     public static boolean updateUserPassword(int userId, long version, String newPassword) {
-        String sql = "UPDATE users SET password=?, session_version=session_version+1 WHERE id=? AND session_version=?";
+        String sql = "UPDATE users SET password=?, login_failures=0, last_login_failure=NULL, session_version=session_version+1 WHERE id=? AND session_version=?";
         String hash = bcryptHasher.hashToString(12, newPassword.toCharArray());
         try (Connection conn = getConnection(); PreparedStatement stmt = conn.prepareStatement(sql)) {
             stmt.setString(1, hash);

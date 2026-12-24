@@ -107,3 +107,28 @@
 .profile-offer h3 { margin: 12px 0 8px; }
 .profile-notice { margin-top: 12px; font-size: .88rem; }
 .profile-notice.is-error { color: var(--err-fg); }
+
+.group-management { width: min(460px, calc(100vw - 24px)); }
+.group-management-header { justify-content: flex-start; gap: 10px; margin-bottom: 12px; }
+.group-management-header h2 { flex: 1; min-width: 0; }
+.group-management-header .profile-close { display: grid; place-items: center; }
+.group-management-header .ico { width: 17px; height: 17px; }
+#groupMembersStatus { margin: 0 0 8px; color: var(--muted); font-size: .88rem; }
+#groupMembersStatus:empty { display: none; }
+#groupMembersStatus.is-error { color: var(--err-fg); }
+
+.group-people { list-style: none; margin: 0; padding: 0; }
+.group-person { display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 8px 0; }
+.group-person + .group-person { border-top: 1px solid var(--line); }
+.group-person .avatar-shell { width: 40px; height: 40px; font-size: .98rem; }
+.group-person-label { flex: 1; min-width: 0; }
+.group-person-label strong, .group-person-label small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.group-person-label small { color: var(--muted); }
+.group-management .group-person-action { flex: none; background: var(--hover); }
+.group-management .group-person-add { background: var(--tint); color: color-mix(in srgb, var(--accent) 45%, var(--ink)); }
+.group-people-empty { padding: 18px 0 6px; color: var(--muted); text-align: center; }
+.group-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; margin-bottom: 14px; background: var(--hover); border-radius: 14px; }
+.group-tabs button { min-height: 38px; border-radius: 10px; color: var(--muted); font-weight: 600; }
+.group-tabs button[aria-pressed=true] { background: var(--surface); color: var(--accent); box-shadow: 0 1px 5px #20295726; }
+#groupFriendSearchField { margin-bottom: 8px; }
+#groupInviteNote { margin: 0 0 14px; color: var(--muted); font-size: .9rem; line-height: 1.45; overflow-wrap: anywhere; }

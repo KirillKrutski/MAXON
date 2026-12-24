@@ -1,4 +1,4 @@
-import java.time.LocalDateTime;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -9,7 +9,7 @@ public class Message {
     private String senderName;
     private String content;
     private boolean isDeleted;
-    private LocalDateTime createdAt;
+    private Instant createdAt;
     private User sender;
     private boolean hasFile;
     private String fileName;
@@ -20,18 +20,17 @@ public class Message {
     public record Reaction(String emoji, int count, boolean mine) {}
 
     private Integer replyToId;
-    private LocalDateTime editedAt;
+    private Instant editedAt;
     private final List<Reaction> reactions = new ArrayList<>();
 
     public Integer getReplyToId() { return replyToId; }
     public void setReplyToId(Integer replyToId) { this.replyToId = replyToId; }
-    @com.fasterxml.jackson.annotation.JsonFormat(pattern = "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'")
-    public LocalDateTime getEditedAt() { return editedAt; }
-    public void setEditedAt(LocalDateTime editedAt) { this.editedAt = editedAt; }
+    public Instant getEditedAt() { return editedAt; }
+    public void setEditedAt(Instant editedAt) { this.editedAt = editedAt; }
     public List<Reaction> getReactions() { return reactions; }
 
     public Message() {
-        this.createdAt = LocalDateTime.now();
+        this.createdAt = Instant.now();
         this.isDeleted = false;
     }
 
@@ -43,7 +42,7 @@ public class Message {
     }
 
     public Message(int id, int chatId, int senderId, String senderName, String content,
-                   boolean isDeleted, LocalDateTime createdAt) {
+                   boolean isDeleted, Instant createdAt) {
         this.id = id;
         this.chatId = chatId;
         this.senderId = senderId;
@@ -71,9 +70,8 @@ public class Message {
     public boolean isDeleted() { return isDeleted; }
     public void setDeleted(boolean deleted) { isDeleted = deleted; }
 
-    @com.fasterxml.jackson.annotation.JsonFormat(pattern = "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'")
-    public LocalDateTime getCreatedAt() { return createdAt; }
-    public void setCreatedAt(LocalDateTime createdAt) { this.createdAt = createdAt; }
+    public Instant getCreatedAt() { return createdAt; }
+    public void setCreatedAt(Instant createdAt) { this.createdAt = createdAt; }
 
     public User getSender() { return sender; }
     public void setSender(User sender) { this.sender = sender; }
@@ -129,7 +127,7 @@ public class Message {
         private String senderName;
         private String content;
         private boolean isDeleted;
-        private LocalDateTime createdAt;
+        private Instant createdAt;
 
         public Builder id(int id) { this.id = id; return this; }
         public Builder chatId(int chatId) { this.chatId = chatId; return this; }
@@ -137,7 +135,7 @@ public class Message {
         public Builder senderName(String senderName) { this.senderName = senderName; return this; }
         public Builder content(String content) { this.content = content; return this; }
         public Builder isDeleted(boolean isDeleted) { this.isDeleted = isDeleted; return this; }
-        public Builder createdAt(LocalDateTime createdAt) { this.createdAt = createdAt; return this; }
+        public Builder createdAt(Instant createdAt) { this.createdAt = createdAt; return this; }
 
         public Message build() {
             return new Message(id, chatId, senderId, senderName, content, isDeleted, createdAt);
