@@ -168,7 +168,7 @@ function displayFriendRequests(requests) {
         <div class="friend-request-item">
             <div class="request-info">
                 <strong>${escapeName(request.fromUsername)}</strong>
-                <span>хочет добавить вас в контакты</span>
+                <span>хочет добавить вас в друзья</span>
             </div>
             <div class="request-actions">
                 <button class="btn-small accept-btn"
@@ -195,7 +195,7 @@ async function acceptFriendRequest(requestId) {
         const data = await response.json();
 
         if (data.success) {
-            notifyUser('Контакт добавлен');
+            notifyUser('Пользователь добавлен в друзья');
             loadFriendRequests();
             loadContacts();
         } else {
@@ -235,14 +235,14 @@ async function loadContacts() {
     try {
         const response = await fetch('/api/contacts');
         if (!response.ok) {
-            throw new Error('Ошибка загрузки контактов');
+            throw new Error('Не удалось загрузить друзей');
         }
 
         contacts = await response.json();
         renderLists();
         updateChatHeader();
     } catch (error) {
-        console.error('Ошибка загрузки контактов:', error);
+        console.error('Не удалось загрузить друзей:', error);
     }
 }
 

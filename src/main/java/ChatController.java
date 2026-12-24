@@ -37,7 +37,7 @@ public class ChatController {
             int toUserId = Integer.parseInt(ctx.formParam("toUserId"));
 
             if (DatabaseService.isContact(currentUser.getId(), toUserId)) {
-                ctx.json(Map.of("success", false, "message", "Пользователь уже в контактах"));
+                ctx.json(Map.of("success", false, "message", "Пользователь уже у вас в друзьях"));
                 return;
             }
 

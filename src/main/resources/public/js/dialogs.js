@@ -164,8 +164,8 @@ function renderLists(force = false) {
         if (focus === main.dataset.row) main.focus({preventScroll:true});
     }
     if (!data.length && !queryText()) {
-        const empty = el('div','empty-list',friends ? 'Введите имя в поиске, чтобы добавить контакт' : groups ? 'Групп пока нет' : 'Здесь появятся ваши переписки');
-        if (!friends && !groups) empty.append(action('text-link','Открыть контакты',newDialog));
+        const empty = el('div','empty-list',friends ? 'Введите имя в поиске, чтобы добавить друга' : groups ? 'Групп пока нет' : 'Здесь появятся ваши переписки');
+        if (!friends && !groups) empty.append(action('text-link','Открыть список друзей',newDialog));
         list.append(empty);
     } else if (!data.length && (groups || queryText().length < 2)) {
         list.append(el('div','empty-list',groups ? 'Группы не найдены' : 'Введите хотя бы два символа'));
@@ -179,7 +179,7 @@ function showContactsTab(tab) {
     const [placeholder,title,hint] = {
         dialogs:['Поиск чатов и людей','Выберите диалог','Откройте чат слева или найдите собеседника через поиск'],
         groups:['Поиск групп','Выберите группу','Откройте группу из списка или создайте новую'],
-        contacts:['Поиск людей','Выберите контакт','Нажмите на имя, чтобы написать, или на фото, чтобы открыть профиль']
+        contacts:['Поиск людей','Выберите друга','Нажмите на имя, чтобы написать, или на фото, чтобы открыть профиль']
     }[tab];
     sidebarSearch.placeholder = placeholder;
     sidebarSearch.setAttribute('aria-label',placeholder);
@@ -265,8 +265,7 @@ function updateChatHeader() {
         face.replaceChildren(avatar(chat));
         face.dataset.key = key;
     }
-    byId('chatInfo').disabled = !!chat.isGroup;
-    byId('chatInfo').onclick = () => openProfile(chat.userId);
+    byId('chatInfo').onclick = chat.isGroup ? () => openGroupMembers(chat.id) : () => openProfile(chat.userId);
     document.querySelectorAll('#privateTools .personal').forEach(b => b.hidden = !!chat.isGroup);
     byId('removeFriend').hidden = !contacts.some(c=>c.id === chat.userId);
     byId('pinChat').textContent = chat.pinned ? 'Открепить диалог' : 'Закрепить диалог' + (premiumActive() ? '' : ' · Premium');

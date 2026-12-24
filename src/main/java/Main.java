@@ -59,6 +59,7 @@ public class Main {
         ProfileController.setupRoutes(app);
         ChatController.setupRoutes(app);
         DialogController.setupRoutes(app);
+        GroupMembersController.setupRoutes(app);
         MessageController.setupRoutes(app);
         AdminController.setupRoutes(app);
 
