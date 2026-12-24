@@ -51,6 +51,65 @@ public class DatabaseService {
         return dataSource.getConnection();
     }
 
+    static void initializeLoginAttempts() throws SQLException {
+        try (Connection db = getConnection(); Statement statement = db.createStatement()) {
+            statement.execute("""
+                    ALTER TABLE users ADD COLUMN IF NOT EXISTS login_failures smallint NOT NULL DEFAULT 0,
+                                      ADD COLUMN IF NOT EXISTS last_login_failure timestamptz
+                    """);
+        }
+    }
+
+    static final int LOGIN_LIMIT = 6;
+    record LoginResult(User user, int failures, int retrySeconds) {}
+
+    static LoginResult login(String username, String password) throws SQLException {
+        String sql = """
+                SELECT *, ceil(extract(epoch FROM last_login_failure + interval '24 hours'
+                        - clock_timestamp()))::bigint AS remaining
+                FROM users WHERE username = ? FOR UPDATE
+                """;
+        try (Connection db = getConnection()) {
+            db.setAutoCommit(false);
+            try (PreparedStatement query = db.prepareStatement(sql)) {
+                query.setString(1, username);
+                try (ResultSet row = query.executeQuery()) {
+                    if (!row.next()) {
+                        db.rollback();
+                        return new LoginResult(null, 0, 0);
+                    }
+                    long remaining = row.getLong("remaining");
+                    int failures = remaining > 0 ? row.getInt("login_failures") : 0;
+                    if (failures >= LOGIN_LIMIT) {
+                        db.rollback();
+                        return new LoginResult(null, failures, (int) remaining);
+                    }
+                    boolean valid = bcryptVerifyer.verify(password.toCharArray(), row.getString("password").toCharArray()).verified;
+                    User user = valid ? mapUser(row) : null;
+                    failures = valid ? 0 : failures + 1;
+                    if (!valid || row.getInt("login_failures") != 0) {
+                        String update = """
+                                UPDATE users SET login_failures = ?,
+                                    last_login_failure = CASE WHEN ? THEN NULL ELSE clock_timestamp() END
+                                WHERE id = ?
+                                """;
+                        try (PreparedStatement save = db.prepareStatement(update)) {
+                            save.setInt(1, failures);
+                            save.setBoolean(2, valid);
+                            save.setInt(3, row.getInt("id"));
+                            save.executeUpdate();
+                        }
+                    }
+                    db.commit();
+                    return new LoginResult(user, failures, failures >= LOGIN_LIMIT ? 86400 : 0);
+                }
+            } catch (SQLException | RuntimeException e) {
+                db.rollback();
+                throw e;
+            }
+        }
+    }
+
     public static User verifyCredentials(String username, String password) {
         String sql = "SELECT * FROM users WHERE username = ?";
         try (Connection conn = getConnection(); PreparedStatement stmt = conn.prepareStatement(sql)) {
@@ -857,7 +916,7 @@ public class DatabaseService {
 
     // Смена пароля и блокировка отзывают предыдущие сессии и коды.
     public static boolean updateUserPassword(int userId, long version, String newPassword) {
-        String sql = "UPDATE users SET password=?, session_version=session_version+1 WHERE id=? AND session_version=?";
+        String sql = "UPDATE users SET password=?, login_failures=0, last_login_failure=NULL, session_version=session_version+1 WHERE id=? AND session_version=?";
         String hash = bcryptHasher.hashToString(12, newPassword.toCharArray());
         try (Connection conn = getConnection(); PreparedStatement stmt = conn.prepareStatement(sql)) {
             stmt.setString(1, hash);

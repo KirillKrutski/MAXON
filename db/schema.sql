@@ -11,6 +11,8 @@ CREATE TABLE users (
     is_blocked boolean DEFAULT false,
     last_seen timestamp DEFAULT now(),
     blocked_until timestamp,
+    login_failures smallint NOT NULL DEFAULT 0,
+    last_login_failure timestamptz,
     created_at timestamp DEFAULT now(),
     display_name varchar(60) NOT NULL DEFAULT '',
     bio varchar(280) NOT NULL DEFAULT '',

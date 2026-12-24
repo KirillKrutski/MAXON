@@ -92,6 +92,7 @@ public class Main {
             ctx.render("admin.html", model);
         });
 
+        DatabaseService.initializeLoginAttempts();
         DatabaseService.initializeMessages();
         app.start(host, LocalHttps.PORT);
         LocalHttps.redirectBookmarks(host);
