@@ -566,7 +566,7 @@ public class DatabaseService {
 
         Timestamp lastSeen = rs.getTimestamp("last_seen");
         if (lastSeen != null) {
-            user.setLastSeen(lastSeen.toLocalDateTime());
+            user.setLastSeen(lastSeen.toInstant());
             // После закрытия вкладки определяем статус по времени последнего запроса.
             user.setOnline(rs.getBoolean("is_online") &&
                     lastSeen.toInstant().isAfter(java.time.Instant.now().minusSeconds(90)));
@@ -614,7 +614,10 @@ public class DatabaseService {
                 message.getSenderId(), rs.getString("content")));
         message.setDeleted(rs.getBoolean("is_deleted"));
         message.setReplyToId(rs.getObject("reply_to_id", Integer.class));
-        message.setEditedAt(rs.getObject("edited_at", java.time.LocalDateTime.class));
+        Timestamp editedAt = rs.getTimestamp("edited_at");
+        if (editedAt != null) {
+            message.setEditedAt(editedAt.toInstant());
+        }
 
         message.setHasFile(rs.getBoolean("has_file"));
         if (message.isHasFile()) {
@@ -626,7 +629,7 @@ public class DatabaseService {
 
         Timestamp createdAt = rs.getTimestamp("created_at");
         if (createdAt != null) {
-            message.setCreatedAt(createdAt.toLocalDateTime());
+            message.setCreatedAt(createdAt.toInstant());
         }
 
         return message;
