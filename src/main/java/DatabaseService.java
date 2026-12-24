@@ -51,7 +51,7 @@ public class DatabaseService {
         return dataSource.getConnection();
     }
 
-    public static User authenticateUser(String username, String password) {
+    public static User verifyCredentials(String username, String password) {
         String sql = "SELECT * FROM users WHERE username = ?";
         try (Connection conn = getConnection(); PreparedStatement stmt = conn.prepareStatement(sql)) {
             stmt.setString(1, username);
@@ -60,10 +60,7 @@ public class DatabaseService {
             if (rs.next()) {
                 String storedHash = rs.getString("password");
                 if (bcryptVerifyer.verify(password.toCharArray(), storedHash.toCharArray()).verified) {
-                    User user = mapUser(rs);
-
-                    if (user.isCurrentlyBlocked()) return null;
-                    return user;
+                    return mapUser(rs);
                 }
             }
         } catch (SQLException e) {

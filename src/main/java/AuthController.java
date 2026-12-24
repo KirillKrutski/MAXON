@@ -30,7 +30,11 @@ public class AuthController {
                 return;
             }
 
-            User user = DatabaseService.authenticateUser(username.trim(), password);
+            User user = DatabaseService.verifyCredentials(username.trim(), password);
+            if (user != null && user.isCurrentlyBlocked()) {
+                ctx.status(403).json(Map.of("success", false, "message", "Аккаунт заблокирован"));
+                return;
+            }
             if (user != null) {
                 DatabaseService.updateUserOnlineStatus(user.getId(), true);
                 ctx.req().getSession();
@@ -138,8 +142,8 @@ public class AuthController {
                 return;
             }
 
-            User verifiedUser = DatabaseService.authenticateUser(currentUser.getUsername(), currentPassword);
-            if (verifiedUser == null) {
+            User verifiedUser = DatabaseService.verifyCredentials(currentUser.getUsername(), currentPassword);
+            if (verifiedUser == null || verifiedUser.isCurrentlyBlocked()) {
                 ctx.json(Map.of("success", false, "message", "Неверный текущий пароль"));
                 return;
             }
