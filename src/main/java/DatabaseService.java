@@ -506,20 +506,45 @@ public class DatabaseService {
         return null;
     }
 
-    public static boolean createReport(int messageId, int reporterId, String reason) {
-        String sql = """
-                INSERT INTO reports (message_id, reporter_id, reason)
-                SELECT m.id, cp.user_id, ? FROM messages m JOIN chat_participants cp ON cp.chat_id = m.chat_id
-                 WHERE m.id = ? AND cp.user_id = ? AND cp.user_id <> m.sender_id AND NOT m.is_deleted AND m.id > cp.cleared_through
+    enum ReportResult { CREATED, DUPLICATE, UNAVAILABLE }
+
+    static ReportResult createReport(int messageId, int reporterId, String reason) throws SQLException {
+        String lock = """
+                SELECT m.id FROM messages m JOIN chat_participants cp ON cp.chat_id = m.chat_id
+                 WHERE m.id = ? AND cp.user_id = ? AND cp.user_id <> m.sender_id
+                   AND NOT m.is_deleted AND m.id > cp.cleared_through
+                   FOR NO KEY UPDATE OF m
                 """;
-        try (Connection conn = getConnection(); PreparedStatement stmt = conn.prepareStatement(sql)) {
-            stmt.setString(1, reason);
-            stmt.setInt(2, messageId);
-            stmt.setInt(3, reporterId);
-            return stmt.executeUpdate() > 0;
-        } catch (SQLException e) {
-            e.printStackTrace();
-            return false;
+        String insert = """
+                INSERT INTO reports (message_id, reporter_id, reason)
+                SELECT ?, ?, ?
+                 WHERE NOT EXISTS (SELECT 1 FROM reports WHERE message_id = ? AND reporter_id = ?)
+                """;
+        try (Connection conn = getConnection()) {
+            conn.setAutoCommit(false);
+            try (PreparedStatement target = conn.prepareStatement(lock);
+                 PreparedStatement save = conn.prepareStatement(insert)) {
+                target.setInt(1, messageId);
+                target.setInt(2, reporterId);
+                try (ResultSet rs = target.executeQuery()) {
+                    if (!rs.next()) {
+                        conn.rollback();
+                        return ReportResult.UNAVAILABLE;
+                    }
+                }
+                // Новый SQL-запрос увидит жалобу, записанную параллельной транзакцией до снятия блокировки.
+                save.setInt(1, messageId);
+                save.setInt(2, reporterId);
+                save.setString(3, reason);
+                save.setInt(4, messageId);
+                save.setInt(5, reporterId);
+                boolean created = save.executeUpdate() == 1;
+                conn.commit();
+                return created ? ReportResult.CREATED : ReportResult.DUPLICATE;
+            } catch (SQLException e) {
+                conn.rollback();
+                throw e;
+            }
         }
     }
 

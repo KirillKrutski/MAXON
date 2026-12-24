@@ -355,7 +355,7 @@ async function reportMessage(messageId) {
         if (data.success) {
             notifyUser('Жалоба отправлена администратору');
         } else {
-            notifyUser('Ошибка отправки жалобы');
+            notifyUser(data.message || 'Ошибка отправки жалобы');
         }
     } catch (error) {
         console.error('Ошибка отправки жалобы:', error);

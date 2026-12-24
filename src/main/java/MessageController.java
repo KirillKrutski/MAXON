@@ -174,11 +174,15 @@ public class MessageController {
 
             try {
                 int messageId = Integer.parseInt(messageIdParam);
-                boolean success = DatabaseService.createReport(messageId, currentUser.getId(), reason.trim());
-                ctx.json(Map.of("success", success, "message",
-                        success ? "Жалоба отправлена" : "Ошибка отправки жалобы"));
+                switch (DatabaseService.createReport(messageId, currentUser.getId(), reason.trim())) {
+                    case CREATED -> ctx.json(Map.of("success", true, "message", "Жалоба отправлена"));
+                    case DUPLICATE -> error(ctx, 409, "Вы уже жаловались на это сообщение");
+                    case UNAVAILABLE -> error(ctx, 404, "Сообщение недоступно для жалобы");
+                }
             } catch (NumberFormatException e) {
                 ctx.json(Map.of("success", false, "message", "Неверный ID сообщения"));
+            } catch (SQLException e) {
+                error(ctx, 500, "Не удалось отправить жалобу");
             }
         });
 
